@@ -8,6 +8,8 @@ def get_stock_prices(
     ticker: str,
     start: str | None = None,
     end: str | None = None,
+    *,
+    auto_adjust: bool = True,
 ) -> pd.DataFrame:
     """
     Retrieve daily historical stock prices.
@@ -20,6 +22,9 @@ def get_stock_prices(
         Start date, YYYY-MM-DD (inclusive).
     end : str
         End date, YYYY-MM-DD (exclusive).
+
+    auto_adjust : bool
+        Request adjusted OHLC prices (default).
 
     Returns
     -------
@@ -56,7 +61,7 @@ def get_stock_prices(
         start=start,
         end=end,
         interval="1d",
-        auto_adjust=True,
+        auto_adjust=auto_adjust,
         progress=False,
         threads=False,
     )

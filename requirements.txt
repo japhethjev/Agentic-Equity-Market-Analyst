@@ -6,3 +6,8 @@ langgraph
 langchain-openai
 python-dotenv
 pytest
+requests
+lxml
+reportlab
+xlsxwriter
+streamlit>=1.42,<2

@@ -12,12 +12,8 @@ SEC_COMPANY_FACTS_URL = (
 )
 
 
-def get_company_facts(cik: int) -> dict:
-    """Retrieve SEC Company Facts for a company CIK."""
-
-    if isinstance(cik, bool) or not isinstance(cik, int) or cik <= 0:
-        raise ValueError("CIK must be a positive integer.")
-
+def sec_user_agent() -> str:
+    """Read the configured SEC contact identification."""
     load_dotenv(
         dotenv_path=Path(__file__).resolve().parents[2] / ".env"
     )
@@ -27,12 +23,21 @@ def get_company_facts(cik: int) -> dict:
     if not user_agent:
         raise ValueError("SEC_USER_AGENT is not configured.")
 
+    return user_agent
+
+
+def get_company_facts(cik: int) -> dict:
+    """Retrieve SEC Company Facts for a company CIK."""
+
+    if isinstance(cik, bool) or not isinstance(cik, int) or cik <= 0:
+        raise ValueError("CIK must be a positive integer.")
+
     url = SEC_COMPANY_FACTS_URL.format(cik=f"{cik:010d}")
 
     response = requests.get(
         url,
         headers={
-            "User-Agent": user_agent,
+            "User-Agent": sec_user_agent(),
             "Accept": "application/json",
             "Accept-Encoding": "gzip, deflate",
         },
