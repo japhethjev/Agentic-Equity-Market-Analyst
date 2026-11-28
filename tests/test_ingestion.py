@@ -101,3 +101,19 @@ def test_market_keeps_unadjusted_quote_and_adjusted_prices_on_cache_hit(monkeypa
                 "price": 103, "date": "2026-01-05", "currency": "USD", "source": "Yahoo Finance",
             }
     ticker.history.assert_called_once()
+
+
+def test_fiscal_price_matching_does_not_use_forward_or_pre_split_closes():
+    from tools.fiscal_market_prices import match_fiscal_closes
+
+    market = {
+        "market_quote": {"currency": "USD", "source": "Fixture provider"},
+        "closing_prices": {"2026-05-29": 50, "2026-06-29": 80, "2026-07-01": 90},
+        "last_split_date": "2026-06-03",
+    }
+    statements = {"ttm_income_statements": [
+        {"period_end": "2026-05-31"}, {"period_end": "2026-06-30"}, {"period_end": "2026-07-09"},
+    ]}
+    assert match_fiscal_closes(market, statements) == {
+        "2026-06-30": {"price": "80", "date": "2026-06-29", "source": "Fixture provider", "currency": "USD"},
+    }

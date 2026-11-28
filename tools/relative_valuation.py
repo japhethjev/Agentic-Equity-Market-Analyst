@@ -101,9 +101,8 @@ def update_price_target(report):
     }
     quote = report["market"].get("market_quote") or {}
     market_price = positive(quote.get("price")) if quote.get("currency") == "USD" else None
-    fallback_price = positive(dcf.get("reference_price_usd"))
     using_market = market_price is not None
-    reference = market_price if using_market else fallback_price
+    reference = market_price
     if "upside" in report.get("evidence_check", {}).get("blocked_methods", []):
         reference = None
         using_market = False
@@ -115,7 +114,7 @@ def update_price_target(report):
         "methods": methods,
         "reference_price_usd": str(reference) if reference is not None else None,
         "reference_date": quote.get("date") if using_market else None,
-        "reference_source": (quote.get("source") or "Market Data Agent") if using_market else "review_assumption" if reference else None,
+        "reference_source": (quote.get("source") or "Market Data Agent") if using_market else None,
         "upside_downside_pct": str((target / reference - 1) * 100)
         if target is not None and reference is not None else None,
     }

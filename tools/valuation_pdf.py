@@ -497,6 +497,12 @@ def render_pdf(draft, destination):
                     label(section), label(metric), snapshot["period_end"],
                     ", ".join(identifiers) if identifiers else "Quarters: " + ", ".join(quarters),
                 ))
+    if prices := report["market"].get("fiscal_prices"):
+        paragraph("Fiscal-period market prices", "subheading")
+        table(("Period end", "Trading close date", "USD per share", "Price source"), [
+            (period, item["date"], number(item["price"], prefix="$"), item["source"])
+            for period, item in sorted(prices.items(), reverse=True)
+        ], (1, 1.2, 1, 1.35), numeric=(2,))
     if provenance:
         paragraph("Financial source trace", "subheading")
         table(("Financial period", "Metric", "Period end", "SEC accessions or TTM dates"),

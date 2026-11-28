@@ -38,6 +38,8 @@ def test_graph_collects_four_workflows_and_chains_the_real_ratio_agent():
         "ticker": "TEST", "first_date": "2025-10-01", "latest_date": "2026-10-01",
         "statistics": {"cumulative_return": 0.1, "annualised_volatility": 0.2},
         "charts": {"prices": "charts/test.html"},
+        "market_quote": {"price": 100, "currency": "USD", "date": "2026-10-01"},
+        "closing_prices": {"2026-09-29": 100, "2026-10-01": 120},
     }
     statement = {"period_end": "2026-09-30", "metrics": {
         "revenue": {"value": 500}, "diluted_eps": {"value": 5},
@@ -67,12 +69,13 @@ def test_graph_collects_four_workflows_and_chains_the_real_ratio_agent():
     result = build_valuation_agent(
         market=market, statements=statements, macro=macro, competitor=competitor,
     ).invoke({
-        **CONTEXT, "cik": 123, "valuation_prices": {"2026-09-30": 100},
+        **CONTEXT, "cik": 123, "valuation_prices": {"2026-09-30": 999},
         "dcf_assumptions": ASSUMPTIONS,
     })
     report = result["valuation_report"]
     assert len(report["coverage"]) == 4
     assert report["financial_ratios"]["valuation"]["metrics"]["price_to_earnings"]["value"] == "20"
+    assert report["market"]["fiscal_prices"]["2026-09-30"]["date"] == "2026-09-29"
     assert report["fundamentals"]["ttm_income"]["metrics"]["revenue"] == "500"
     assert report["market"]["statistics"]["cumulative_return"] == 0.1
     assert [driver["source"] for driver in report["valuation_drivers"]] == ["macro", "competitor"]
@@ -127,7 +130,8 @@ def test_dcf_draft_prefills_sourced_figures_and_requires_explicit_review():
         for period, value in (("2026-09-30", 110), ("2025-09-30", 100))
     ]
     inputs = {
-        "market_data": {"ticker": "TEST", "statistics": {"observations": 3}},
+        "market_data": {"ticker": "TEST", "statistics": {"observations": 3},
+                        "market_quote": {"price": 100, "currency": "USD", "date": "2026-09-30"}},
         "financial_research": {"statements": {
             "ttm_income_statements": income,
             "balance_sheets": [{"period_end": "2026-09-30", "metrics": {
@@ -305,3 +309,18 @@ def test_dcf_calculation_trail_reconciles_and_sensitivity_centers_on_base_case()
     _, _, grid = dcf_sensitivity(model, scenario)
     assert Decimal(grid[1][1]) == Decimal(scenario["value_per_share_usd"])
     assert Decimal(grid[0][1]) > Decimal(grid[2][1])
+
+
+def test_missing_market_quote_cannot_be_replaced_by_dcf_review():
+    result = valuation_agent.invoke({
+        **CONTEXT, "dcf_assumptions": ASSUMPTIONS,
+        "research_outputs": {
+            "market_data": {"ticker": "TEST", "statistics": {"observations": 3}},
+            "financial_research": {}, "macro_environment": {}, "market_competitor": {},
+        },
+    })
+    for snapshot in (result, review_valuation(result, approved=True, edits={"reference_price": 50})):
+        report = snapshot["valuation_report"]
+        assert report["price_target"]["target_usd"] is not None
+        assert report["price_target"]["reference_price_usd"] is None
+        assert report["price_target"]["upside_downside_pct"] is None

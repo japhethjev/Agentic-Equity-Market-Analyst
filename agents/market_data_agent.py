@@ -20,6 +20,8 @@ class MarketDataState(TypedDict, total=False):
     statistics: dict
     charts: dict
     market_quote: dict
+    closing_prices: dict
+    last_split_date: str | None
     first_date: str
     latest_date: str
 
@@ -32,6 +34,8 @@ def retrieve_prices(state: MarketDataState) -> dict:
         "ticker": ticker,
         "prices": prices,
         "market_quote": prices.attrs.get("market_quote", {}),
+        "closing_prices": prices.attrs.get("closing_prices", {}),
+        "last_split_date": prices.attrs.get("last_split_date"),
         "first_date": str(prices.index.min().date()),
         "latest_date": str(prices.index.max().date()),
     }

@@ -29,7 +29,7 @@ def test_draft_prefills_cash_debt_and_cover_page_shares_from_sec():
             }]},
         }}}},
     }
-    review = draft_dcf(statements, {}, None)
+    review = draft_dcf(statements, None)
     assumptions = review["assumptions"]
     assert Decimal(assumptions["base_fcff"]) == 78
     assert Decimal(assumptions["net_debt"]) == 30

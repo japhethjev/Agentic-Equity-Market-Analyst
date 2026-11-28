@@ -12,6 +12,7 @@ from agents.market_data_agent import market_data_agent
 from tools.company_valuation import build_report
 from tools.dcf_review import draft_dcf, update_provisional_dcf
 from tools.dcf_review import review_valuation as review_valuation
+from tools.fiscal_market_prices import match_fiscal_closes
 from tools.ingestion import IngestionError
 from tools.relative_valuation import relative_valuation, update_price_target
 from tools.us_issuers import listing_symbol, resolve_us_issuer
@@ -29,7 +30,7 @@ class ValuationAgentState(TypedDict, total=False):
     keywords: list[str]
     macro_evidence: list[dict]
     competitor_evidence: list[dict]
-    valuation_prices: dict
+    fiscal_prices: dict
     dcf_assumptions: dict
     peer_comparables: list[dict]
     research_outputs: dict
@@ -105,7 +106,7 @@ def read_branch(name, state, run, *, briefing_key=None):
                 status = "unavailable"
             elif not any(statements.get(key) for key in (
                 "annual_income_statements", "ttm_income_statements", "balance_sheets", "ttm_cash_flows",
-            )) or not result.get("analysis"):
+            )) or (mode == "supplied" and not result.get("analysis")):
                 status = "partial"
         elif name == "market_data" and not result.get("statistics"):
             status = "partial"
@@ -146,11 +147,7 @@ def build_valuation_agent(
             if context["cik"] is None:
                 raise IngestionError("Financial research", "missing_cik", "An SEC issuer CIK is required.")
             result = statements.invoke({"ticker": context["ticker"], "cik": context["cik"]})
-            try:
-                ratios = analysis.invoke({**result, "valuation_prices": state.get("valuation_prices", {})})
-            except (ValueError, KeyError, TypeError, OSError) as error:
-                return {"statements": result, "analysis_error": type(error).__name__}
-            return {"statements": result, "analysis": ratios}
+            return {"statements": result}
 
         return read_branch("financial_research", state, run)
 
@@ -179,6 +176,31 @@ def build_valuation_agent(
             state["company_context"], {name: state[name] for name in BRANCHES},
         )}
 
+    def complete_financial_analysis(state):
+        branch = state["financial_research"]
+        snapshot = branch.get("statements", {})
+        evidence = state["evidence_check"]
+        prices = {}
+        if not {"upside", "relative"}.intersection(evidence["blocked_methods"]):
+            prices = match_fiscal_closes(state["market_data"], snapshot)
+
+        ratios = dict(branch.get("analysis", {}))
+        # Discard imported multiples. Their prices may come from a different feed.
+        for key in ("valuation", "valuation_validation", "valuation_tables"):
+            ratios.pop(key, None)
+        if snapshot and "relative" not in evidence["blocked_methods"]:
+            try:
+                ratios = analysis.invoke({
+                    **snapshot,
+                    "valuation_prices": {period: item["price"] for period, item in prices.items()},
+                })
+            except (ValueError, KeyError, TypeError, OSError) as error:
+                return {"financial_research": {
+                    **branch, "analysis": ratios, "analysis_error": type(error).__name__,
+                    "_status": {**branch["_status"], "status": "partial"},
+                }, "fiscal_prices": prices}
+        return {"financial_research": {**branch, "analysis": ratios}, "fiscal_prices": prices}
+
     def synthesize(state):
         outputs = {name: state[name] for name in BRANCHES}
         evidence = state["evidence_check"]
@@ -194,9 +216,9 @@ def build_valuation_agent(
             }
         report = build_report(state["company_context"], outputs)
         report["evidence_check"] = evidence
+        report["market"]["fiscal_prices"] = state["fiscal_prices"]
         report["dcf_review"] = draft_dcf(
             outputs["financial_research"].get("statements", {}),
-            state.get("valuation_prices", {}),
             state.get("dcf_assumptions"),
         )
         report["relative_valuation"] = relative_valuation(report, state.get("peer_comparables", []))
@@ -207,13 +229,15 @@ def build_valuation_agent(
     graph = StateGraph(ValuationAgentState)
     graph.add_node("prepare", prepare)
     graph.add_node("check_evidence", check_evidence)
+    graph.add_node("complete_financial_analysis", complete_financial_analysis)
     graph.add_node("synthesize", synthesize)
     graph.add_edge(START, "prepare")
     for name, runner in zip(BRANCHES, (run_market, run_financial, run_macro, run_competitor)):
         graph.add_node(f"collect_{name}", runner)
         graph.add_edge("prepare", f"collect_{name}")
     graph.add_edge([f"collect_{name}" for name in BRANCHES], "check_evidence")
-    graph.add_edge("check_evidence", "synthesize")
+    graph.add_edge("check_evidence", "complete_financial_analysis")
+    graph.add_edge("complete_financial_analysis", "synthesize")
     graph.add_edge("synthesize", END)
     return graph.compile()
 

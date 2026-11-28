@@ -18,27 +18,19 @@ Python, LangGraph, Pandas, NumPy, Plotly and FastAPI (planned).
 ## Solvency and valuation ratios
 
 Pass the Financial Statements Agent output to the Financial Analysis Agent.
-To include valuation, add `valuation_prices` as a mapping of ISO fiscal
-period-end dates to USD closing prices for the same company.
+The coordinating Valuation Agent joins SEC statements with the Market Data
+Agent's closes for historical price ratios.
 
 ```python
-from agents.financial_analysis_agent import financial_analysis_agent
-from agents.financial_statements_agent import financial_statements_agent
+from agents.valuation_agent import valuation_agent
 
-statements = financial_statements_agent.invoke({"ticker": "AAPL", "cik": 320193})
-analysis = financial_analysis_agent.invoke({
-    **statements,
-    "valuation_prices": {"2025-09-27": "100.00"},  # Example price and date
-})
+report = valuation_agent.invoke({"ticker": "AAPL"})["valuation_report"]
 ```
 
 SEC requests require `SEC_USER_AGENT` in the environment or in a root `.env`
-file. For each fiscal period end, supply the close from that day or the last
-trading day before it, on the same share and split basis as the SEC data.
-For P/B and P/S, use a price representative of the common equity covered by
-the reported shares. The workflow uses the supplied prices directly.
-Historical results pair period-end prices with subsequently reported or
-restated financials and should be treated as retrospective comparisons.
+file. Historical results pair Market Data Agent closes with subsequently
+reported or restated financials and should be treated as retrospective
+comparisons.
 
 - **Solvency** covers annual, quarterly and trailing-12-month (TTM) reporting
   dates. It includes total liabilities to assets, total liabilities to equity,
@@ -210,14 +202,17 @@ print(result["report_markdown"])
 structured_report = result["valuation_report"]
 ```
 
-Add `valuation_prices` as a mapping from ISO fiscal period-end dates to
-split-compatible USD closing prices for the historical valuation multiples.
+The Market Data Agent supplies the reference price, adjusted chart prices
+and the closes for historical valuation multiples. The latter use the last
+available trading close on or before the fiscal period-end, within seven
+calendar days. Periods before a detected split are left open until the price
+and reported share basis can be reconciled.
 The initial report contains a DCF draft. Read
 `result["valuation_report"]["dcf_review"]` for assumptions and provenance.
 Complete assumptions produce a provisional estimate before approval. The draft
 can prefill reported shares outstanding and the latest available USD market
-close. An explicitly supplied USD reference price can be used if the quote is
-unavailable. When comparable TTM revenue is available, it anchors
+close. A missing or incompatible market quote leaves the reference price
+and upside or downside unavailable. When comparable TTM revenue is available, it anchors
 suggested cash-flow growth rates. Discount rates and terminal growth are
 illustrative. The financial workflow also prefills a historical FCFF proxy and disclosed net
 debt when matching SEC data are available. It calculates FCFF from operating
@@ -256,7 +251,6 @@ They still go through review. Assumption fields include:
 - `scenarios` keyed by scenario name, with `fcff_growth`, `wacc`, and an
   optional `rationale` for each. Rates use decimal notation, such as
   `"0.09"` for 9%.
-- An optional USD `reference_price` when a USD market quote is unavailable.
 
 The DCF uses end-of-year discounting and a perpetual-growth terminal value.
 It deducts net debt from enterprise value and floors modeled equity at zero.
@@ -283,8 +277,8 @@ It uses the median DCF scenario if no scenario is named `base`. If only one
 method can be calculated, the report identifies that method. The report uses
 the latest available unadjusted USD market close as the reference price and
 shows the quote date. Upside or downside equals target divided by reference
-price, minus one. A missing or non-USD market quote requires a USD comparison
-price before a percentage can be shown.
+price, minus one. A missing or non-USD market quote leaves the percentage
+unavailable.
 
 Use `macro_evidence` and `competitor_evidence` to supplement the live scans.
 For a fully offline run, pass `research_outputs` with the original agent

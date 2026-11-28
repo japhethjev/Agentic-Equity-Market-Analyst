@@ -70,13 +70,15 @@ def get_stock_prices(
     if start_date >= end_date:
         raise ValueError("Start date must be before end date.")
 
-    key = f"daily-quote-v2:{ticker}:{start}:{end}:{auto_adjust}"
+    key = f"daily-quote-v3:{ticker}:{start}:{end}:{auto_adjust}"
     cached = read_cache("yahoo", key, max_age=15 * 60)
     if isinstance(cached, dict) and isinstance(cached.get("prices"), str):
         try:
             prices = _validate_prices(pd.read_json(StringIO(cached["prices"]), orient="table"), ticker)
             if isinstance(cached.get("quote"), dict):
                 prices.attrs["market_quote"] = cached["quote"]
+            prices.attrs["closing_prices"] = cached.get("closing_prices", {})
+            prices.attrs["last_split_date"] = cached.get("last_split_date")
             return prices
         except ValueError:
             pass
@@ -85,6 +87,8 @@ def get_stock_prices(
     write_cache("yahoo", key, {
         "prices": data.to_json(orient="table", double_precision=15),
         "quote": data.attrs.get("market_quote"),
+        "closing_prices": data.attrs.get("closing_prices", {}),
+        "last_split_date": data.attrs.get("last_split_date"),
     })
     return data
 
@@ -100,7 +104,7 @@ def _fetch_prices(ticker, start, end, auto_adjust):
                 instrument = yf.Ticker(ticker)
                 data = instrument.history(
                     start=start, end=end, interval="1d",
-                    auto_adjust=False, actions=False, timeout=15,
+                    auto_adjust=False, actions=True, timeout=15,
                 )
                 metadata = instrument.get_history_metadata() if not data.empty else {}
             finally:
@@ -125,6 +129,13 @@ def _fetch_prices(ticker, start, end, auto_adjust):
         prices = _validate_prices(adjusted, ticker)
     else:
         prices = raw.copy()
+    prices.attrs["closing_prices"] = {
+        day.date().isoformat(): float(value) for day, value in raw["Close"].items()
+    }
+    if "Stock Splits" in data.columns:
+        split_days = data.index[data["Stock Splits"].fillna(0).ne(0)]
+        if len(split_days):
+            prices.attrs["last_split_date"] = split_days.max().date().isoformat()
     currency = metadata.get("currency") if isinstance(metadata, dict) else None
     if isinstance(currency, str) and currency:
         prices.attrs["market_quote"] = {

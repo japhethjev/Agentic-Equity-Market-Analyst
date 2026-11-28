@@ -11,7 +11,7 @@ from tools.relative_valuation import positive, update_price_target
 from tools.sec_dcf_inputs import cash_flow_estimate, net_debt_estimate, shares_estimate
 
 
-def draft_dcf(statements, valuation_prices, supplied):
+def draft_dcf(statements, supplied):
     """Propose reviewable assumptions while leaving unsupported figures open."""
     balance = latest(statements.get("balance_sheets", []))
     inputs = {
@@ -36,23 +36,6 @@ def draft_dcf(statements, valuation_prices, supplied):
             value, note = derived
             inputs[name] = str(value)
             notes[name] = note
-
-    dates = []
-    for key, value in valuation_prices.items():
-        price = finite_decimal(value)
-        try:
-            period = date.fromisoformat(key)
-        except (TypeError, ValueError):
-            continue
-        if price is not None and price > 0:
-            dates.append((period, price))
-    if dates:
-        period, price = max(dates)
-        inputs["reference_price"] = str(price)
-        notes["reference_price"] = {
-            "source": "supplied_valuation_prices", "period_end": period.isoformat(),
-            "explanation": "Latest supplied period-end close. Confirm its date and share basis before use.",
-        }
 
     ttm = statements.get("ttm_income_statements", [])
     income = latest(ttm)
@@ -90,8 +73,9 @@ def draft_dcf(statements, valuation_prices, supplied):
         "explanation": f"{growth_note} The 8% to 12% WACC range is illustrative. Calibrate it to the company's financing mix, equity risk and borrowing costs.",
     }
     if isinstance(supplied, dict):
-        inputs.update(supplied)
-        for key in supplied:
+        model_inputs = {key: value for key, value in supplied.items() if key != "reference_price"}
+        inputs.update(model_inputs)
+        for key in model_inputs:
             notes[key] = {"source": "user_supplied", "explanation": "Provided for review."}
 
     return {"status": "awaiting_review", "assumptions": inputs, "provenance": notes}
@@ -115,9 +99,11 @@ def merge_assumptions(draft, edits):
 def assumptions_for_report(report):
     assumptions = dict(report["dcf_review"]["assumptions"])
     quote = report["market"].get("market_quote") or {}
-    if "upside" in report.get("evidence_check", {}).get("blocked_methods", []):
-        assumptions["reference_price"] = None
-    elif quote.get("currency") == "USD" and (price := positive(quote.get("price"))) is not None:
+    assumptions["reference_price"] = None
+    if (
+        "upside" not in report.get("evidence_check", {}).get("blocked_methods", [])
+        and quote.get("currency") == "USD" and (price := positive(quote.get("price"))) is not None
+    ):
         assumptions["reference_price"] = str(price)
     return assumptions
 
@@ -154,7 +140,8 @@ def review_valuation(draft_result, *, approved, edits=None):
     if edits is not None and not isinstance(edits, dict):
         raise ValueError("DCF edits must be a mapping.")
     previous = draft["assumptions"]
-    assumptions = merge_assumptions(previous, edits or {})
+    edits = {key: value for key, value in (edits or {}).items() if key != "reference_price"}
+    assumptions = merge_assumptions(previous, edits)
     draft["assumptions"] = assumptions
     for key in (key for key in edits or {} if assumptions.get(key) != previous.get(key)):
         draft["provenance"][key] = {
