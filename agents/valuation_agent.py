@@ -242,7 +242,10 @@ def build_valuation_agent(
         )
         benchmarks = outputs["market_data"].get("industry_benchmarks", {})
         report["market"]["industry_benchmarks"] = benchmarks
-        peers = state.get("peer_comparables") or benchmarks.get("observations", [])
+        peers = state.get("peer_comparables") or [
+            item for item in benchmarks.get("observations", [])
+            if item["multiple"] != "price_earnings_to_growth"
+        ]
         report["relative_valuation"] = relative_valuation(report, peers)
         report["relative_valuation"]["peer_source"] = (
             "User-supplied peer observations" if state.get("peer_comparables") else "Yahoo Finance industry sample"

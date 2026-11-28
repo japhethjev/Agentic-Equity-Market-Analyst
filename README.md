@@ -445,3 +445,12 @@ and count of usable positive multiples. Relative valuation uses the median
 when at least two peers support a multiple. This is a sample benchmark.
 You can override the peer observations in the research form. Missing vendor
 data is reported as a coverage gap.
+
+The browser research form requires a company name or ticker and a Yahoo
+Finance industry or sector. Yahoo's U.S. equity screener supplies the peer
+sample. The report shows peer median, average, and sample count for available
+P/E, P/S, P/B, and provider-reported PEG. The price-based multiples feed the
+relative target; PEG cross-checks growth-adjusted pricing without counting
+the same earnings information twice in the blended price target. The web
+report and PDF include concise investment commentary tied to the available
+results and source coverage.

@@ -39,3 +39,13 @@ def test_streamlit_runs_research_with_empty_peer_editor():
     assert invoke.call_args.args[0]["peer_comparables"] == []
     assert invoke.call_args.args[0]["industry"] == "Software—Infrastructure"
     assert invoke.call_args.args[0]["keywords"] == ["interest rates", "export controls"]
+
+
+def test_company_research_requires_industry_or_sector():
+    app = AppTest.from_file(Path(__file__).resolve().parents[1] / "streamlit_app.py").run()
+    app.text_input[0].set_value("MSFT")
+    with patch.object(valuation_agent, "invoke") as invoke:
+        next(button for button in app.button if button.label == "Run research").click().run()
+    assert not app.exception
+    assert "select an industry or sector" in app.error[0].value
+    invoke.assert_not_called()

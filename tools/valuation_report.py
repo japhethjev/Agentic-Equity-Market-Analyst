@@ -4,6 +4,7 @@ import re
 from decimal import Decimal
 
 from tools.financial_report_tables import forecast_tables
+from tools.investment_narratives import investment_narratives
 from tools.macro_sources import is_https_url
 
 
@@ -17,6 +18,13 @@ def render_report(report):
     lines = [f"# {safe_text(company['company_name'])} ({safe_text(company['ticker'])}) valuation"]
     dcf = report["dcf"]
     lines += ["", "## Valuation conclusion", ""]
+    narratives = investment_narratives(report)
+
+    def commentary(section):
+        for text in narratives.get(section, []):
+            lines.extend((safe_text(text), ""))
+
+    commentary("overview")
     target = report.get("price_target", {})
     if (value := target.get("target_usd")) is not None:
         status = "Provisional price target" if target["status"] == "provisional" else "Implied price target"
@@ -39,11 +47,13 @@ def render_report(report):
     if benchmarks:
         lines += ["", "### Industry peer benchmarks", ""]
         if benchmarks.get("statistics"):
+            commentary("peers")
             lines.append(f"{safe_text(benchmarks['industry'])} · Yahoo Finance sample observed {safe_text(benchmarks['as_of'])}.")
             lines += ["", "| Multiple | Median | Average | Peers |", "|---|---:|---:|---:|"]
             for metric, stats in benchmarks["statistics"].items():
+                name = "PEG" if metric == "price_earnings_to_growth" else metric.replace("_", " ")
                 lines.append(
-                    f"| {safe_text(metric.replace('_', ' '))} | {Decimal(stats['median']):.2f}x | "
+                    f"| {safe_text(name)} | {Decimal(stats['median']):.2f}x | "
                     f"{Decimal(stats['mean']):.2f}x | {stats['peer_count']} |"
                 )
         else:
@@ -62,6 +72,7 @@ def render_report(report):
     elif relative:
         lines += ["", "Relative valuation is unavailable. At least two comparable peers and a positive target metric are required."]
     lines += ["", "### Discounted cash flow", ""]
+    commentary("dcf")
     if dcf["status"] == "provisional":
         lines.append("These DCF estimates use assumptions pending review.")
     if dcf.get("value_range_usd"):
@@ -126,6 +137,7 @@ def render_report(report):
             lines.append("No DCF price target is available. Supply normalized FCFF and scenario assumptions to calculate one.")
 
     lines += ["", "## Market performance", ""]
+    commentary("market")
     market = report["market"]
     stats = market["statistics"]
     if stats.get("cumulative_return") is not None and stats.get("annualised_volatility") is not None:
@@ -137,6 +149,7 @@ def render_report(report):
         lines.append("Market performance data is unavailable.")
 
     lines += ["", "## Financial position and valuation multiples", ""]
+    commentary("financials")
     def append_table(item):
         headers = item["headers"]
         lines.extend((
@@ -168,10 +181,14 @@ def render_report(report):
             if metrics:
                 lines.append(f"- **{name.capitalize()}**, {safe_text(snapshot['period_end'])}. {', '.join(metrics)}.")
 
-    for item in forecast_tables(dcf):
-        append_table(item)
+    if projections := forecast_tables(dcf):
+        lines.extend(["", "## Cash-flow projections", ""])
+        commentary("forecast")
+        for item in projections:
+            append_table(item)
 
     lines += ["", "## Macro environment catalysts", ""]
+    commentary("macro")
     sources = {}
     for source, briefing_key in (("macro", "macro_briefing"), ("competitor", "competitor_briefing")):
         for item in report[briefing_key].get("evidence", []):
@@ -197,6 +214,7 @@ def render_report(report):
             lines.append(f"- **{safe_text(section.replace('_', ' '))}** {safe_text(development['headline'])}")
     append_impacts("macro")
     lines += ["", "## Competition and industry positioning", ""]
+    commentary("competition")
     append_impacts("competitor")
     for rival in report["competitor_briefing"].get("competitors", []):
         products = ", ".join(safe_text(item["competitor_product"]) for item in rival.get("competing_products", []))
@@ -210,6 +228,7 @@ def render_report(report):
             )
 
     lines += ["", "## Evidence coverage", ""]
+    commentary("coverage")
     for name, coverage in report["coverage"].items():
         lines.append(
             f"- **{name.replace('_', ' ').capitalize()}** · {coverage['status']} ({coverage['mode']})"

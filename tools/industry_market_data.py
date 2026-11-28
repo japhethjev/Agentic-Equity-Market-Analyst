@@ -18,6 +18,7 @@ FIELDS = {
     "price_to_earnings": "trailingPE",
     "price_to_sales": "priceToSalesTrailing12Months",
     "price_to_book": "priceToBook",
+    "price_earnings_to_growth": "trailingPegRatio",
 }
 MAX_PEERS = 8
 
@@ -25,6 +26,10 @@ MAX_PEERS = 8
 def industry_labels():
     values = yf.EquityQuery("eq", ["region", "us"]).valid_values["industry"]
     return sorted({label for group in values.values() for label in group})
+
+
+def sector_labels():
+    return sorted(yf.EquityQuery("eq", ["region", "us"]).valid_values["industry"])
 
 
 def industry_key(label):
@@ -40,15 +45,19 @@ def collect_industry_benchmarks(ticker, requested_industry="", company_name=""):
     }
     try:
         target = {} if requested_industry and company_name else (yf.Ticker(ticker).get_info() or {})
-        industry = requested_industry or target.get("industry") or target.get("industryDisp") or ""
-        labels = {industry_key(label): label for label in industry_labels()}
-        industry = labels.get(industry_key(industry))
-        if not industry:
+        selected = requested_industry or target.get("industry") or target.get("industryDisp") or ""
+        industries = {industry_key(label): label for label in industry_labels()}
+        sectors = {industry_key(label): label for label in sector_labels()}
+        key = industry_key(selected)
+        scope = "industry" if key in industries else "sector"
+        classification = industries.get(key) or sectors.get(key)
+        if not classification:
             return {**outcome, "error_kind": "industry_unmapped"}
-        outcome["industry"] = industry
+        outcome["industry"] = classification
+        outcome["classification_kind"] = scope
         query = yf.EquityQuery("and", [
             yf.EquityQuery("eq", ["region", "us"]),
-            yf.EquityQuery("eq", ["industry", industry]),
+            yf.EquityQuery("eq", [scope, classification]),
         ])
         response = yf.screen(query, size=16, sortField="intradaymarketcap", sortAsc=False)
     except TRANSPORT_ERRORS as error:
@@ -95,7 +104,9 @@ def collect_industry_benchmarks(ticker, requested_industry="", company_name=""):
                 outcome["observations"].append({
                     "company": name, "ticker": symbol, "multiple": metric, "value": str(value),
                     "url": f"https://finance.yahoo.com/quote/{quote(symbol)}/key-statistics/",
-                    "as_of": as_of, "basis": "latest_book" if metric == "price_to_book" else "ttm",
+                    "as_of": as_of, "basis": {
+                        "price_to_book": "latest_book", "price_earnings_to_growth": "provider_trailing_peg",
+                    }.get(metric, "ttm"),
                 })
     for metric in FIELDS:
         values = [Decimal(item["value"]) for item in outcome["observations"] if item["multiple"] == metric]
@@ -103,5 +114,12 @@ def collect_industry_benchmarks(ticker, requested_industry="", company_name=""):
             outcome["statistics"][metric] = {
                 "median": str(median(values)), "mean": str(mean(values)), "peer_count": len(values),
             }
+    if "price_earnings_to_growth" in outcome["statistics"] and not target:
+        try:
+            target = yf.Ticker(ticker).get_info() or {}
+        except (*TRANSPORT_ERRORS, ValueError, KeyError, TypeError, AttributeError, yf.exceptions.YFException):
+            target = {}
+    if target_peg := positive(target.get("trailingPegRatio")):
+        outcome["target_peg"] = str(target_peg)
     outcome["status"] = "available" if outcome["statistics"] else "insufficient_peers"
     return outcome

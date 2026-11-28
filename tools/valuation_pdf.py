@@ -20,6 +20,7 @@ from reportlab.platypus import (
 from tools.company_valuation import dcf_sensitivity
 from tools.financial_analysis.statement_ratios import finite_decimal
 from tools.financial_report_tables import forecast_tables
+from tools.investment_narratives import investment_narratives
 from tools.macro_sources import is_https_url
 
 
@@ -159,6 +160,7 @@ def render_pdf(draft, destination):
     dark, accent, secondary, highlight = map(colors.HexColor, THEMES[cover["theme"]])
     palette = (accent, secondary, highlight)
     company = report["company"]
+    narratives = investment_narratives(report)
     document = SimpleDocTemplate(
         str(destination), pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm,
         topMargin=24 * mm, bottomMargin=20 * mm, title=cover["title"], author=cover["author"],
@@ -185,6 +187,10 @@ def render_pdf(draft, destination):
 
     def paragraph(text, style="body"):
         story.append(Paragraph(escape(str(text)), styles[style]))
+
+    def commentary(section):
+        for text in narratives.get(section, []):
+            paragraph(text)
 
     def heading(text):
         paragraph(text, "heading")
@@ -256,6 +262,7 @@ def render_pdf(draft, destination):
     paragraph(f"{company['ticker']}  |  {company['industry']}  |  {', '.join(company['markets'])}", "small")
     target = report.get("price_target", {})
     valuation_cards(target)
+    commentary("overview")
     if target.get("target_usd") is not None:
         methods = target["methods"]
         breakdown = " · ".join(
@@ -280,13 +287,14 @@ def render_pdf(draft, destination):
     if benchmarks:
         paragraph("Industry peer benchmarks", "subheading")
         if benchmarks.get("statistics"):
+            commentary("peers")
             paragraph(
                 f"{benchmarks['industry']} · {benchmarks['source']} · observed {benchmarks['as_of']}. "
                 f"Up to {benchmarks['sample_limit']} of the largest U.S. peers. "
                 "The table uses the positive multiples available for each ratio.", "small",
             )
             table(("Market multiple", "Median", "Average", "Peers"), [
-                (label(metric), number(item["median"], "x"), number(item["mean"], "x"), item["peer_count"])
+                ("PEG" if metric == "price_earnings_to_growth" else label(metric), number(item["median"], "x"), number(item["mean"], "x"), item["peer_count"])
                 for metric, item in benchmarks["statistics"].items()
             ], (2, 1, 1, .6), numeric=(1, 2, 3))
         else:
@@ -298,6 +306,8 @@ def render_pdf(draft, destination):
     relative = report.get("relative_valuation", {})
     if relative.get("methods"):
         paragraph("Relative valuation · comparable companies", "subheading")
+        if not benchmarks.get("statistics"):
+            commentary("peers")
         if relative.get("peer_source"):
             paragraph(relative["peer_source"] + ". The valuation uses peer medians.", "small")
         table(("Multiple", "Peer median", "Target metric", "USD per share", "Peers"), [
@@ -319,6 +329,7 @@ def render_pdf(draft, destination):
         paragraph("Relative valuation requires a positive target metric and at least two comparable peers.", "small")
 
     paragraph("Discounted cash flow", "subheading")
+    commentary("dcf")
     if dcf.get("status") == "provisional":
         paragraph("Provisional DCF estimates use assumptions pending review.", "small")
     if dcf.get("status") in {"available", "provisional"} and dcf.get("value_range_usd"):
@@ -360,6 +371,7 @@ def render_pdf(draft, destination):
             paragraph(review["validation_error"], "small")
 
     heading("Market performance")
+    commentary("market")
     market = report["market"]
     stats = market.get("statistics", {})
     if market.get("first_date") and market.get("latest_date"):
@@ -393,6 +405,7 @@ def render_pdf(draft, destination):
         paragraph("The supplied snapshot contains summary statistics.", "small")
 
     heading("Financial fundamentals and ratios")
+    commentary("financials")
     historical_tables = report.get("financial_tables")
     if historical_tables:
         for item in historical_tables:
@@ -433,14 +446,15 @@ def render_pdf(draft, destination):
             for identifier in identifiers if (source, identifier) in evidence
         ]
 
-    def valuation_impacts(source):
-        drivers = [item for item in report["valuation_drivers"] if item["source"] == source]
-        for driver in drivers:
-            citations = reference_numbers(source, driver["evidence_ids"])
-            note = f" [{', '.join(citations)}]" if citations else ""
-            paragraph(f"{label(driver['topic'])} · {driver['impact']} Model sensitivity: {driver['model_lever']}.{note}")
+    def impact_rows(source):
+        return [
+            (label(driver["topic"]), driver["model_lever"],
+             ", ".join(reference_numbers(source, driver["evidence_ids"])) or "—")
+            for driver in report["valuation_drivers"] if driver["source"] == source
+        ]
 
     heading("Macro environment catalysts")
+    commentary("macro")
     macro = report["macro_briefing"]
     if macro.get("summary"):
         paragraph(macro["summary"], "small")
@@ -457,9 +471,10 @@ def render_pdf(draft, destination):
     table(("Policy area", "Published", "Key development"), developments, (1.1, .8, 3.1))
     if not developments and not any(item["source"] == "macro" for item in report["valuation_drivers"]):
         paragraph("No relevant macro catalysts were verified.")
-    valuation_impacts("macro")
+    table(("Macro driver", "Valuation sensitivity", "Sources"), impact_rows("macro"), (1.2, 2.2, 1))
 
     heading("Competition and industry positioning")
+    commentary("competition")
     competitor = report["competitor_briefing"]
     table(("Competitor", "Competing products"), [
         (item["company"], ", ".join(product["competitor_product"] for product in item.get("competing_products", [])) or "—")
@@ -481,15 +496,18 @@ def render_pdf(draft, destination):
     if not comparisons:
         paragraph("No comparable market-share figures were available.", "small")
 
-    valuation_impacts("competitor")
+    table(("Competitor", "Valuation sensitivity", "Sources"), impact_rows("competitor"), (1.2, 2.2, 1))
 
     if dcf.get("scenarios") and dcf.get("inputs"):
-        for item in forecast_tables(dcf):
+        for index, item in enumerate(forecast_tables(dcf)):
             heading(item["title"])
+            if index == 0:
+                commentary("forecast")
             headers = item["headers"]
             table(headers, item["rows"], (2.2, *(1.15 for _ in headers[1:])),
                   numeric=tuple(range(1, len(headers))))
         heading("DCF calculation audit")
+        commentary("audit")
         scenario = next(
             (item for item in dcf["scenarios"] if str(item["name"]).casefold() == "base"),
             dcf["scenarios"][0],
@@ -520,6 +538,7 @@ def render_pdf(draft, destination):
 
     if review.get("provenance"):
         heading("DCF assumption sources")
+        commentary("assumptions")
         rows = []
         for name, note in review["provenance"].items():
             if name not in {"base_fcff", "net_debt", "shares_outstanding", "scenarios", "terminal_growth"}:
@@ -530,6 +549,7 @@ def render_pdf(draft, destination):
         table(("Assumption", "Period end", "Basis and filing sources"), rows, (1.1, .8, 3.7))
 
     heading("Coverage and sources")
+    commentary("coverage")
     table(("Research branch", "Status", "Mode"), [
         (label(name), label(entry["status"]) + (f" · {label(entry['error_kind'])}" if entry.get("error_kind") else ""),
          label(entry["mode"])) for name, entry in report["coverage"].items()

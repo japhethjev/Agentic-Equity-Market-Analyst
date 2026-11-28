@@ -38,3 +38,22 @@ def test_unrecognized_industry_skips_screener():
         results = collect_industry_benchmarks("TARGET", "Unknown label", "Target Systems")
     assert results["error_kind"] == "industry_unmapped"
     screen.assert_not_called()
+
+
+def test_sector_sample_reports_yahoo_peg_without_mixing_it_with_pe():
+    peers = {"AA": 1.2, "BB": 2.4, "TARGET": 2.8}
+    with (
+        patch("tools.industry_market_data.yf.Ticker", side_effect=lambda ticker: Mock(
+            get_info=Mock(return_value={"currency": "USD", "trailingPegRatio": peers[ticker]})
+        )),
+        patch("tools.industry_market_data.yf.screen", return_value={"quotes": [
+            {"symbol": "AA", "longName": "First"}, {"symbol": "BB", "longName": "Second"},
+        ]}) as screen,
+    ):
+        sample = collect_industry_benchmarks("TARGET", "Technology", "Target Systems")
+
+    assert "['sector', 'Technology']" in str(screen.call_args.args[0])
+    assert sample["classification_kind"] == "sector"
+    assert sample["statistics"]["price_earnings_to_growth"] == {"median": "1.8", "mean": "1.8", "peer_count": 2}
+    assert sample["target_peg"] == "2.8"
+    assert all(item["basis"] == "provider_trailing_peg" for item in sample["observations"])

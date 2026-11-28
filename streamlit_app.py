@@ -11,7 +11,7 @@ import streamlit as st
 
 from agents.final_report_agent import export_final_report, final_report_agent
 from agents.valuation_agent import review_valuation, valuation_agent
-from tools.industry_market_data import industry_labels
+from tools.industry_market_data import industry_labels, sector_labels
 from tools.macro_sources import is_https_url
 from tools.relative_valuation import positive
 
@@ -78,8 +78,9 @@ def company_page():
         ticker = st.text_input("U.S. ticker or company name", placeholder="e.g. MSFT or Microsoft")
         markets = st.text_input("Operating markets", "US", help="Comma-separated country codes.")
         industry = st.selectbox(
-            "Industry", ["", *industry_labels()], format_func=lambda value: value or "Detect from ticker",
-            help="Choose a Yahoo Finance industry for the peer sample and research brief.",
+            "Industry or sector", ["", *sorted(set(industry_labels()) | set(sector_labels()))],
+            format_func=lambda value: value or "Select an industry or sector",
+            help="Required. This determines the Yahoo Finance peer sample and research brief.",
         )
         topics = st.text_input(
             "Suggested macro policy topics", placeholder="e.g. tariffs, interest rates, data-center regulation",
@@ -93,6 +94,8 @@ def company_page():
         st.session_state.pop("company_research_result", None)
         st.session_state.pop("company_pdf", None)
         try:
+            if not ticker.strip() or not industry:
+                raise ValueError("Enter a company name or ticker and select an industry or sector.")
             comparables, skipped = peer_observations(peer_rows.to_dict("records"))
             if skipped:
                 skipped_rows = ", ".join(str(row) for row in skipped)
