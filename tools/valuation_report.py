@@ -6,6 +6,7 @@ from decimal import Decimal
 from tools.financial_report_tables import forecast_tables
 from tools.investment_narratives import investment_narratives
 from tools.macro_sources import is_https_url
+from tools.relative_valuation import GAP_LABELS, MULTIPLE_LABELS
 
 
 def safe_text(value):
@@ -62,15 +63,27 @@ def render_report(report):
     relative = report.get("relative_valuation", {})
     if relative.get("methods"):
         lines += ["", "### Relative valuation", "",
-                  "| Multiple | Peer median | Target metric | Value per share | Peers |",
-                  "|---|---:|---|---:|---:|"]
+                  "| Multiple | Peer median | Target metric | Target source | Value per share | Peers |",
+                  "|---|---:|---|---|---:|---:|"]
         for item in relative["methods"]:
+            source = item.get("target_source", {})
+            source_text = safe_text(source.get("source") or "—")
+            source_date = source.get("as_of") or source.get("period_end")
+            if source_date:
+                source_text += f" · {safe_text(source_date)}"
+            if is_https_url(source.get("url")):
+                source_text = f"[{source_text}](<{source['url']}>)"
             lines.append(
-                f"| {safe_text(item['multiple'].replace('_', ' '))} | {Decimal(item['peer_median']):.2f}x | "
-                f"{safe_text(item['target_metric_label'])} | ${Decimal(item['target_value_usd']):,.2f} | {len(item['peers'])} |"
+                f"| {MULTIPLE_LABELS[item['multiple']]} | {Decimal(item['peer_median']):.2f}x | "
+                f"${Decimal(item['target_metric']):,.2f} {safe_text(item['target_metric_label'])} | "
+                f"{source_text} | ${Decimal(item['target_value_usd']):,.2f} | {len(item['peers'])} |"
             )
-    elif relative:
-        lines += ["", "Relative valuation is unavailable. At least two comparable peers and a positive target metric are required."]
+    if relative.get("gaps"):
+        lines += ["", "### Relative valuation gaps", "",
+                  "| Method | Eligible peers | Reason |", "|---|---:|---|"]
+        for gap in relative["gaps"]:
+            count = gap["peer_count"] if gap["peer_count"] is not None else "—"
+            lines.append(f"| {MULTIPLE_LABELS[gap['multiple']]} | {count} | {GAP_LABELS[gap['reason']]} |")
     lines += ["", "### Discounted cash flow", ""]
     commentary("dcf")
     if dcf["status"] == "provisional":

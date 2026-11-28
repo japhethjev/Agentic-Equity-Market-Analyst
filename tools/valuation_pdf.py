@@ -22,6 +22,7 @@ from tools.financial_analysis.statement_ratios import finite_decimal
 from tools.financial_report_tables import forecast_tables
 from tools.investment_narratives import investment_narratives
 from tools.macro_sources import is_https_url
+from tools.relative_valuation import GAP_LABELS, MULTIPLE_LABELS
 
 
 THEMES = {
@@ -311,11 +312,25 @@ def render_pdf(draft, destination):
         if relative.get("peer_source"):
             paragraph(relative["peer_source"] + ". The valuation uses peer medians.", "small")
         table(("Multiple", "Peer median", "Target metric", "USD per share", "Peers"), [
-            (label(item["multiple"]), number(item["peer_median"], "x"), item["target_metric_label"],
+            (MULTIPLE_LABELS[item["multiple"]], number(item["peer_median"], "x"),
+             f"{number(item['target_metric'], prefix='$')} · {item['target_metric_label']}",
              number(item["target_value_usd"], prefix="$"), len(item["peers"]))
             for item in relative["methods"]
         ], (1.2, .85, 1.65, 1, .55), numeric=(1, 3, 4))
         for item in relative["methods"]:
+            target_source = item.get("target_source", {})
+            target_url = target_source.get("url")
+            if is_https_url(target_url):
+                target_label = escape(f"{MULTIPLE_LABELS[item['multiple']]} target metric · {target_source['source']} · observed {target_source['as_of']}")
+                story.append(Paragraph(
+                    f'<link href={quoteattr(target_url)} color="{accent.hexval()}">{target_label}</link>',
+                    styles["small"],
+                ))
+            elif target_source.get("period_end"):
+                paragraph(
+                    f"{MULTIPLE_LABELS[item['multiple']]} target metric · SEC financial statements · {target_source['period_end']}",
+                    "small",
+                )
             links = []
             for peer in item["peers"]:
                 if is_https_url(peer["url"]):
@@ -325,8 +340,12 @@ def render_pdf(draft, destination):
                     )
             if links:
                 story.append(Paragraph("  |  ".join(links), styles["small"]))
-    elif relative:
-        paragraph("Relative valuation requires a positive target metric and at least two comparable peers.", "small")
+    if relative.get("gaps"):
+        paragraph("Relative valuation gaps", "subheading")
+        table(("Method", "Eligible peers", "Reason"), [
+            (MULTIPLE_LABELS[gap["multiple"]], gap["peer_count"] if gap["peer_count"] is not None else "—",
+             GAP_LABELS[gap["reason"]]) for gap in relative["gaps"]
+        ], (.65, .9, 3), numeric=(1,))
 
     paragraph("Discounted cash flow", "subheading")
     commentary("dcf")

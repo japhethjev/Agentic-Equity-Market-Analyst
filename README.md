@@ -454,3 +454,9 @@ relative target; PEG cross-checks growth-adjusted pricing without counting
 the same earnings information twice in the blended price target. The web
 report and PDF include concise investment commentary tied to the available
 results and source coverage.
+
+For relative valuation, the Market Data Agent retrieves the resolved ticker's
+Yahoo Finance trailing EPS, trailing revenue per share, and book value per
+share. The report identifies the provider and observation date for each
+input. An eligible SEC metric can fill a missing Yahoo field. The report
+shows each method's peer count and the reason when an estimate is unavailable.

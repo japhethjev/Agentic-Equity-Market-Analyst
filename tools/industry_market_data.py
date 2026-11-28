@@ -9,6 +9,7 @@ from urllib.parse import quote
 import yfinance as yf
 
 from tools.competitor_analysis import company_key
+from tools.financial_analysis.statement_ratios import finite_decimal
 from tools.ingestion import TRANSPORT_ERRORS, transport_error
 from tools.relative_valuation import positive
 from tools.us_issuers import listing_symbol
@@ -36,6 +37,37 @@ def industry_key(label):
     return " ".join(re.findall(r"[^\W_]+", label.casefold()))
 
 
+def yahoo_target_metrics(ticker, info, as_of):
+    """Extract listing-specific, USD per-share fundamentals from the quote summary."""
+    if info.get("currency") != "USD" or info.get("financialCurrency", "USD") != "USD":
+        return {}
+    try:
+        if info.get("symbol") and listing_symbol(info["symbol"]) != ticker:
+            return {}
+    except ValueError:
+        return {}
+    if info.get("quoteType", "EQUITY") != "EQUITY":
+        return {}
+    fields = {
+        "price_to_earnings": ("trailingEps", "epsTrailingTwelveMonths"),
+        "price_to_sales": ("revenuePerShare",),
+        "price_to_book": ("bookValue",),
+    }
+    observations = {}
+    for multiple, candidates in fields.items():
+        for field in candidates:
+            value = finite_decimal(info.get(field))
+            if value is None:
+                continue
+            observations[multiple] = {
+                "value": str(value), "field": field, "source": "Yahoo Finance",
+                "ticker": ticker, "currency": "USD", "as_of": as_of,
+                "url": f"https://finance.yahoo.com/quote/{quote(ticker)}/key-statistics/",
+            }
+            break
+    return observations
+
+
 def collect_industry_benchmarks(ticker, requested_industry="", company_name=""):
     """Use up to eight distinct, largest-cap peer companies in the selected industry."""
     outcome = {
@@ -43,8 +75,26 @@ def collect_industry_benchmarks(ticker, requested_industry="", company_name=""):
         "observations": [], "statistics": {}, "sample_limit": MAX_PEERS, "peer_errors": [],
         "universe": "U.S. equity screener, descending market cap, excluding the target",
     }
+    as_of = datetime.now(UTC).date().isoformat()
+    outcome["as_of"] = as_of
     try:
-        target = {} if requested_industry and company_name else (yf.Ticker(ticker).get_info() or {})
+        target = yf.Ticker(ticker).get_info() or {}
+    except TRANSPORT_ERRORS as error:
+        target = {}
+        outcome["target_metrics_error"] = transport_error("Yahoo Finance", error).kind
+    except (ValueError, TypeError, AttributeError, KeyError, yf.exceptions.YFException) as error:
+        target = {}
+        outcome["target_metrics_error"] = type(error).__name__
+
+    if isinstance(target, dict):
+        outcome["target_metrics"] = yahoo_target_metrics(ticker, target, as_of)
+    else:
+        outcome["target_metrics_error"] = "invalid_profile"
+        target = {}
+    if target_peg := positive(target.get("trailingPegRatio")):
+        outcome["target_peg"] = str(target_peg)
+
+    try:
         selected = requested_industry or target.get("industry") or target.get("industryDisp") or ""
         industries = {industry_key(label): label for label in industry_labels()}
         sectors = {industry_key(label): label for label in sector_labels()}
@@ -67,7 +117,6 @@ def collect_industry_benchmarks(ticker, requested_industry="", company_name=""):
 
     if not isinstance(response, dict) or not isinstance(response.get("quotes"), list):
         return {**outcome, "error_kind": "invalid_screener_response"}
-    as_of = datetime.now(UTC).date().isoformat()
     target_name = company_key(target.get("longName") or target.get("shortName") or company_name or ticker)
     seen_names = {target_name}
     outcome["as_of"] = as_of
@@ -114,12 +163,5 @@ def collect_industry_benchmarks(ticker, requested_industry="", company_name=""):
             outcome["statistics"][metric] = {
                 "median": str(median(values)), "mean": str(mean(values)), "peer_count": len(values),
             }
-    if "price_earnings_to_growth" in outcome["statistics"] and not target:
-        try:
-            target = yf.Ticker(ticker).get_info() or {}
-        except (*TRANSPORT_ERRORS, ValueError, KeyError, TypeError, AttributeError, yf.exceptions.YFException):
-            target = {}
-    if target_peg := positive(target.get("trailingPegRatio")):
-        outcome["target_peg"] = str(target_peg)
     outcome["status"] = "available" if outcome["statistics"] else "insufficient_peers"
     return outcome

@@ -57,3 +57,18 @@ def test_sector_sample_reports_yahoo_peg_without_mixing_it_with_pe():
     assert sample["statistics"]["price_earnings_to_growth"] == {"median": "1.8", "mean": "1.8", "peer_count": 2}
     assert sample["target_peg"] == "2.8"
     assert all(item["basis"] == "provider_trailing_peg" for item in sample["observations"])
+
+
+def test_target_metrics_available_from_yahoo_even_if_peer_screen_fails():
+    with (
+        patch("tools.industry_market_data.yf.Ticker", return_value=Mock(get_info=Mock(return_value={
+            "symbol": "MSFT", "currency": "USD", "financialCurrency": "USD",
+            "trailingEps": 12, "revenuePerShare": 36, "bookValue": 24,
+        }))),
+        patch("tools.industry_market_data.yf.screen", side_effect=ValueError),
+    ):
+        result = collect_industry_benchmarks("MSFT", "Software—Infrastructure", "Microsoft")
+    assert result["status"] == "unavailable"
+    assert {key: item["value"] for key, item in result["target_metrics"].items()} == {
+        "price_to_earnings": "12", "price_to_sales": "36", "price_to_book": "24",
+    }

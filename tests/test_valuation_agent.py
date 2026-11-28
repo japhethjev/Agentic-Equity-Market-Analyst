@@ -333,3 +333,33 @@ def test_missing_market_quote_cannot_be_replaced_by_dcf_review():
         assert report["price_target"]["target_usd"] is not None
         assert report["price_target"]["reference_price_usd"] is None
         assert report["price_target"]["upside_downside_pct"] is None
+
+
+def test_yahoo_target_metrics_enable_relative_model_without_sec_per_share_data():
+    from datetime import UTC, datetime
+    from tools.relative_valuation import relative_valuation
+
+    today = datetime.now(UTC).date().isoformat()
+    inputs = {
+        "ticker": "TEST", "currency": "USD", "as_of": today,
+        "source": "Yahoo Finance", "url": "https://finance.yahoo.com/quote/TEST/key-statistics/",
+    }
+    report = {
+        "company": CONTEXT, "fundamentals": {},
+        "market": {"industry_benchmarks": {"target_metrics": {
+            "price_to_earnings": {**inputs, "value": "5"},
+            "price_to_sales": {**inputs, "value": "20"},
+            "price_to_book": {**inputs, "value": "-2"},
+        }}},
+    }
+    peers = [
+        {"company": company, "multiple": method, "value": value, "as_of": today,
+         "basis": "latest_book" if method == "price_to_book" else "ttm", "url": "https://example.org"}
+        for company in ("Peer A", "Peer B") for method, value in (
+            ("price_to_earnings", 20), ("price_to_sales", 5), ("price_to_book", 3),
+        )
+    ]
+    modeled = relative_valuation(report, peers)
+    assert Decimal(modeled["target_usd"]) == 100
+    assert all(item["target_source"]["source"] == "Yahoo Finance" for item in modeled["methods"])
+    assert modeled["gaps"] == [{"multiple": "price_to_book", "peer_count": 2, "reason": "target_metric_nonpositive"}]

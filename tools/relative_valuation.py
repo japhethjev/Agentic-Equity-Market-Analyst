@@ -16,10 +16,21 @@ def positive(value):
     return number if number is not None and number > 0 else None
 
 
+MULTIPLE_LABELS = {"price_to_earnings": "P/E", "price_to_sales": "P/S", "price_to_book": "P/B"}
+GAP_LABELS = {
+    "target_metric_nonpositive": "The target metric is zero or negative.",
+    "positive_target_metric_required": "No usable per-share target metric was available.",
+    "two_distinct_peers_required": "Fewer than two valid peer observations remain.",
+    "blocked_by_evidence": "Issuer, currency or share-class reconciliation blocks this valuation.",
+}
+
+
 def relative_valuation(report, peers, as_of=None):
     """Apply median peer multiples to positive and dated target financial metrics."""
     if "relative" in report.get("evidence_check", {}).get("blocked_methods", []):
-        return {"status": "blocked_by_evidence", "methods": [], "target_usd": None}
+        return {"status": "blocked_by_evidence", "methods": [], "target_usd": None,
+                "gaps": [{"multiple": name, "peer_count": None, "reason": "blocked_by_evidence"}
+                         for name in MULTIPLES]}
     fundamentals = report["fundamentals"]
     income = fundamentals.get("ttm_income", {})
     balance = fundamentals.get("balance_sheet", {})
@@ -35,6 +46,7 @@ def relative_valuation(report, peers, as_of=None):
         "price_to_book": (book / shares if book and shares else None,
                           balance.get("period_end"), "Book equity per common share"),
     }
+    yahoo = report.get("market", {}).get("industry_benchmarks", {}).get("target_metrics", {})
     accepted = {name: {} for name in MULTIPLES}
     target = report["company"]
     aliases = {target["ticker"].casefold(), target["company_name"].casefold()}
@@ -64,19 +76,34 @@ def relative_valuation(report, peers, as_of=None):
 
     results, gaps = [], []
     for name, (metric, period, basis) in metrics.items():
+        source = {"source": "SEC financial statements", "period_end": period}
+        candidate = yahoo.get(name, {})
+        if (
+            candidate.get("ticker") == target["ticker"] and candidate.get("currency") == "USD"
+            and isinstance(candidate.get("as_of"), str)
+            and (as_of - timedelta(days=120)).isoformat() <= candidate["as_of"] <= as_of.isoformat()
+            and is_https_url(candidate.get("url"))
+            and (observed := finite_decimal(candidate.get("value"))) is not None
+        ):
+            metric = observed
+            period = None
+            source = candidate
+            if name == "price_to_earnings":
+                basis = "Trailing EPS"
         observations = sorted(accepted[name].values(), key=lambda item: item["company"].casefold())
-        if metric is None or len(observations) < 2:
-            gaps.append({
-                "multiple": name, "peer_count": len(observations),
-                "reason": "positive_target_metric_required" if metric is None else "two_distinct_peers_required",
-            })
+        if metric is None or metric <= 0 or len(observations) < 2:
+            reason = (
+                "positive_target_metric_required" if metric is None else
+                "target_metric_nonpositive" if metric <= 0 else "two_distinct_peers_required"
+            )
+            gaps.append({"multiple": name, "peer_count": len(observations), "reason": reason})
             continue
         peer_values = [Decimal(item["value"]) for item in observations]
         peer_median = median(peer_values)
         results.append({
             "multiple": name, "peer_median": str(peer_median), "peer_mean": str(mean(peer_values)),
             "target_metric": str(metric),
-            "target_metric_label": basis, "target_period_end": period,
+            "target_metric_label": basis, "target_period_end": period, "target_source": source,
             "target_value_usd": str(metric * peer_median), "peers": observations,
         })
     targets = [Decimal(item["target_value_usd"]) for item in results]
