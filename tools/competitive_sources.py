@@ -36,3 +36,15 @@ def fetch_market_share_report(source: MarketShareSource) -> list[dict]:
         raise IngestionError(
             source.name, "invalid_response", "Expected a UTF-8 report with market-share columns."
         ) from error
+
+
+@dataclass(frozen=True)
+class CompetitorFeed:
+    """A trusted company newsroom feed with segment keywords for relevance."""
+    company: str
+    url: str
+    topics: tuple[str, ...]
+
+    def __post_init__(self):
+        if not self.company.strip() or not is_https_url(self.url) or not self.topics:
+            raise ValueError("A competitor newsroom needs a company, HTTPS feed URL and segment keywords.")

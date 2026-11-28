@@ -8,12 +8,11 @@ from tools.company_valuation import DCF_GAP, equity_dcf, latest
 from tools.financial_analysis.statement_ratios import finite_decimal
 from tools.valuation_report import render_report
 from tools.relative_valuation import positive, update_price_target
-from tools.sec_dcf_inputs import cash_flow_estimate, net_debt_estimate, shares_estimate
+from tools.sec_dcf_inputs import build_dcf_starting_inputs
 
 
-def draft_dcf(statements, supplied):
+def draft_dcf(statements, supplied, *, starting_inputs=None):
     """Propose reviewable assumptions while leaving unsupported figures open."""
-    balance = latest(statements.get("balance_sheets", []))
     inputs = {
         "base_fcff": None, "net_debt": None,
         "shares_outstanding": None,
@@ -27,17 +26,13 @@ def draft_dcf(statements, supplied):
         "terminal_growth": {"source": "illustrative", "explanation": "A 2% nominal USD perpetual growth assumption. Check it against the mature business and its long-run markets."},
     }
 
-    for name, derived in (
-        ("base_fcff", cash_flow_estimate(statements)),
-        ("net_debt", net_debt_estimate(balance)),
-        ("shares_outstanding", shares_estimate(statements)),
-    ):
-        if derived is not None:
-            value, note = derived
-            inputs[name] = str(value)
-            notes[name] = note
+    if starting_inputs is None:
+        starting_inputs = build_dcf_starting_inputs(statements)
+    for name, estimate in starting_inputs.items():
+        inputs[name] = estimate["value"]
+        notes[name] = estimate["provenance"]
 
-    ttm = statements.get("ttm_income_statements", [])
+    ttm = statements.get("ttm_income_statements", []) or statements.get("annual_income_statements", [])
     income = latest(ttm)
     anchor = Decimal("0.05")
     growth_note = "Illustrative growth range. Adjust it using the operating outlook and a normalized cash-flow forecast."
@@ -57,7 +52,7 @@ def draft_dcf(statements, supplied):
                 anchor = min(Decimal("0.15"), max(Decimal("-0.10"), growth)).quantize(Decimal("0.001"))
                 history = {"revenue_growth": str(growth), "period_end": income["period_end"],
                            "comparison_period_end": previous["period_end"]}
-                growth_note = "Anchored to reported year-over-year TTM revenue growth, constrained to −10% through 15% for the draft. Confirm that margins and reinvestment support using this as an FCFF growth starting point."
+                growth_note = "Anchored to comparable year-over-year reported revenue growth, constrained to −10% through 15% for the draft. Confirm that margins and reinvestment support using this as an FCFF growth starting point."
 
     inputs["scenarios"] = {
         name: {"fcff_growth": str(anchor + adjustment), "wacc": wacc}

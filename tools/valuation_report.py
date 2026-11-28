@@ -139,25 +139,33 @@ def render_report(report):
         if metrics:
             lines.append(f"- **{name.capitalize()}**, {safe_text(snapshot['period_end'])}. {', '.join(metrics)}.")
 
-    lines += ["", "## Macro and competitive implications", ""]
+    lines += ["", "## Macro environment catalysts", ""]
     sources = {}
     for source, briefing_key in (("macro", "macro_briefing"), ("competitor", "competitor_briefing")):
         for item in report[briefing_key].get("evidence", []):
             sources[(source, item["id"])] = item
-    for driver in report["valuation_drivers"]:
-        references = []
-        for identifier in driver["evidence_ids"][:3]:
-            item = sources.get((driver["source"], identifier), {})
-            url = item.get("url")
-            if is_https_url(url) and not any(char in url for char in "<>\r\n "):
-                references.append(f"[{safe_text(item['source'])} · {safe_text(item['published_on'])}](<{url}>)")
-        lines.append(
-            f"- **{safe_text(driver['topic'].replace('_', ' '))}** {safe_text(driver['impact'])}"
-            + f" **Model sensitivity** {safe_text(driver['model_lever'])}."
-            + (f" {' · '.join(references)}" if references else "")
-        )
-    if not report["valuation_drivers"]:
-        lines.append("No sourced macro or competitive impacts were available.")
+    def append_impacts(source):
+        drivers = [driver for driver in report["valuation_drivers"] if driver["source"] == source]
+        if not drivers:
+            lines.append("No impacts were verified for this section.")
+        for driver in drivers:
+            references = []
+            for identifier in driver["evidence_ids"][:3]:
+                item = sources.get((driver["source"], identifier), {})
+                url = item.get("url")
+                if is_https_url(url) and not any(char in url for char in "<>\r\n "):
+                    references.append(f"[{safe_text(item['source'])} · {safe_text(item['published_on'])}](<{url}>)")
+            lines.append(
+                f"- **{safe_text(driver['topic'].replace('_', ' '))}** {safe_text(driver['impact'])}"
+                + f" **Model sensitivity** {safe_text(driver['model_lever'])}."
+                + (f" {' · '.join(references)}" if references else "")
+            )
+    for section, detail in report["macro_briefing"].get("sections", {}).items():
+        for development in detail.get("key_developments", []):
+            lines.append(f"- **{safe_text(section.replace('_', ' '))}** {safe_text(development['headline'])}")
+    append_impacts("macro")
+    lines += ["", "## Competition and industry positioning", ""]
+    append_impacts("competitor")
     for rival in report["competitor_briefing"].get("competitors", []):
         products = ", ".join(safe_text(item["competitor_product"]) for item in rival.get("competing_products", []))
         lines.append(f"- **Rival** {safe_text(rival['company'])}" + (f" · {products}" if products else ""))

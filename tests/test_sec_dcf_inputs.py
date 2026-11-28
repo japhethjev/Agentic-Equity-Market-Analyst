@@ -49,3 +49,28 @@ def test_derivations_require_aligned_periods_and_disclosed_debt():
     cash["metrics"]["capital_expenditure"]["period_start"] = "2025-08-01"
     assert cash_flow_estimate({"annual_income_statements": [incomes], "annual_cash_flows": [cash]}) is None
     assert net_debt_estimate(annual_statement(cash_and_equivalents=15)) is None
+
+
+def test_financial_agent_hands_starting_inputs_to_five_year_dcf():
+    from agents.financial_analysis_agent import financial_analysis_agent
+    from tools.company_valuation import equity_dcf
+
+    annual = annual_statement(revenue=500, pretax_income=100, income_tax_expense=20)
+    result = financial_analysis_agent.invoke({
+        "annual_income_statements": [annual],
+        "quarterly_income_statements": [],
+        "ttm_income_statements": [],
+        "annual_cash_flows": [annual_statement(
+            operating_cash_flow=100, capital_expenditure=30, cash_interest_paid=10,
+        )],
+        "balance_sheets": [annual_statement(
+            cash_and_equivalents=15, long_term_debt=40, common_shares_outstanding=10,
+        )],
+    })
+    draft = draft_dcf({}, None, starting_inputs=result["dcf_starting_inputs"])
+    model = equity_dcf(draft["assumptions"])
+    assert model["status"] == "available"
+    assert model["forecast_years"] == 5
+    for scenario in model["scenarios"]:
+        assert len(scenario["forecast"]) == 5
+        assert Decimal(scenario["forecast"][0]["fcff_usd"]) == 78 * (1 + Decimal(scenario["fcff_growth"]))

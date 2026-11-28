@@ -35,6 +35,16 @@ def clean(value):
     return " ".join(value.split()) if isinstance(value, str) else ""
 
 
+def company_key(value):
+    return re.sub(r"[, .]+(?:inc|corp|corporation|ltd|plc|llc|limited)\.?$", "", clean(value), flags=re.I).casefold()
+
+
+def official_product(title):
+    """Extract a named offering from explicit launch or introduction language."""
+    found = re.search(rf"(?i:\b(?:launches|introduces|unveils|announces)\s+)({NAME})", title)
+    return found.group(1).strip(".") if found else ""
+
+
 def cited_record(record, as_of, earliest):
     published = clean(record.get("published_on"))
     url = clean(record.get("url"))
@@ -77,7 +87,7 @@ def named_rivals(article, aliases):
 
 def scan_competitors(context, news, research, as_of, days):
     earliest = as_of - timedelta(days=days - 1)
-    aliases = {item.casefold() for item in context["aliases"]}
+    aliases = {company_key(item) for item in context["aliases"]}
     markets = set(context["markets"])
     citations = {}
     rivals = {}
@@ -85,7 +95,7 @@ def scan_competitors(context, news, research, as_of, days):
     invalid = 0
 
     def add_rival(name, reference, product="", target_product=""):
-        key = name.casefold()
+        key = company_key(name)
         if not key or key in aliases:
             return
         rival = rivals.setdefault(key, {
@@ -122,7 +132,7 @@ def scan_competitors(context, news, research, as_of, days):
         kind = record.get("type")
         if kind == "rivalry":
             name = clean(record.get("competitor"))
-            if not name or name.casefold() in aliases:
+            if not name or company_key(name) in aliases:
                 invalid += 1
                 continue
             add_rival(name, reference, clean(record.get("competitor_product")), clean(record.get("company_product")))
@@ -144,18 +154,18 @@ def scan_competitors(context, news, research, as_of, days):
                 invalid += 1
                 continue
             citations[reference["id"]] = reference
-            company_key = context["company_name"].casefold() if company.casefold() in aliases else company.casefold()
+            firm = company_key(context["company_name"]) if company_key(company) in aliases else company_key(company)
             series = share_reports[key]
-            previous = series.get(company_key)
+            previous = series.get(firm)
             if previous is None:
-                series[company_key] = (company, share)
+                series[firm] = (company, share)
             elif previous[1] != share:
-                series[company_key] = (company, None)
+                series[firm] = (company, None)
         else:
             invalid += 1
 
     comparisons = []
-    target_key = context["company_name"].casefold()
+    target_key = company_key(context["company_name"])
     for key, series in sorted(share_reports.items(), key=lambda item: (item[0][3], item[0]), reverse=True):
         reference_id, market, geography, period, basis = key
         reference = citations[reference_id]
@@ -165,11 +175,11 @@ def scan_competitors(context, news, research, as_of, days):
             and sum(share for _, share in series.values()) <= 100
         )
         if comparable and target:
-            for company_key, (company, _) in series.items():
-                if company_key != target_key and company_key not in AGGREGATE_ROWS:
+            for firm, (company, _) in series.items():
+                if firm != target_key and firm not in AGGREGATE_ROWS:
                     add_rival(company, reference)
-                    if series[company_key][1] > target[1]:
-                        threat = rivals[company_key]["threats"].setdefault("market_share_lead", {
+                    if series[firm][1] > target[1]:
+                        threat = rivals[firm]["threats"].setdefault("market_share_lead", {
                             "type": "market_share_lead",
                             "potential_impact": (
                                 "A larger share in this segment could support rival scale or distribution. "
@@ -179,14 +189,14 @@ def scan_competitors(context, news, research, as_of, days):
                         })
                         threat["evidence_ids"].add(reference_id)
         rows = []
-        for company_key, (company, share) in sorted(series.items()):
+        for firm, (company, share) in sorted(series.items()):
             gap = None
-            if comparable and target and company_key != target_key and company_key not in AGGREGATE_ROWS:
+            if comparable and target and firm != target_key and firm not in AGGREGATE_ROWS:
                 gap = float(share - target[1])
             rows.append({
-                "company": context["company_name"] if company_key == target_key else company,
-                "is_company_under_review": company_key == target_key,
-                "is_aggregate": company_key in AGGREGATE_ROWS,
+                "company": context["company_name"] if firm == target_key else company,
+                "is_company_under_review": firm == target_key,
+                "is_aggregate": firm in AGGREGATE_ROWS,
                 "share_pct": float(share) if comparable else None,
                 "gap_vs_company_pp": gap,
             })

@@ -117,22 +117,32 @@ def parse_macro_feed(feed, payload):
 
 def fetch_public_document(source, url, accept):
     def fetch():
-        try:
-            with requests.get(
-                url, timeout=(5, 10), stream=True, allow_redirects=False,
-                headers={"Accept": accept},
-            ) as response:
-                response.raise_for_status()
-                if response.status_code != 200:
-                    raise IngestionError(source, "unexpected_status", f"HTTP {response.status_code}")
-                payload = bytearray()
-                for chunk in response.iter_content(chunk_size=8192):
-                    payload.extend(chunk)
-                    if len(payload) > MAX_DOCUMENT_BYTES:
-                        raise IngestionError(source, "invalid_response", "Document exceeds the size limit.")
-        except requests.RequestException as error:
-            raise transport_error(source, error) from error
-        return payload
+        current_url = url
+        for _ in range(3):
+            try:
+                with requests.get(
+                    current_url, timeout=(5, 10), stream=True, allow_redirects=False,
+                    headers={"Accept": accept},
+                ) as response:
+                    if response.status_code in {301, 302, 303, 307, 308}:
+                        location = response.headers.get("Location")
+                        target = urljoin(current_url, location) if location else ""
+                        if not is_https_url(target) or urlsplit(target).netloc != urlsplit(url).netloc:
+                            raise IngestionError(source, "redirect_blocked", "Redirect leaves the configured source host.")
+                        current_url = target
+                        continue
+                    response.raise_for_status()
+                    if response.status_code != 200:
+                        raise IngestionError(source, "unexpected_status", f"HTTP {response.status_code}")
+                    payload = bytearray()
+                    for chunk in response.iter_content(chunk_size=8192):
+                        payload.extend(chunk)
+                        if len(payload) > MAX_DOCUMENT_BYTES:
+                            raise IngestionError(source, "invalid_response", "Document exceeds the size limit.")
+                    return payload
+            except requests.RequestException as error:
+                raise transport_error(source, error) from error
+        raise IngestionError(source, "redirect_limit", "Too many feed redirects.")
 
     return fetch_with_retry(fetch)
 

@@ -388,7 +388,44 @@ def render_pdf(draft, destination):
     if not fundamental_rows and not ratios:
         paragraph("Financial fundamentals and ratios were unavailable.")
 
-    heading("Competitive position and valuation risks")
+    references = {}
+    evidence = {}
+    for name, key in (("macro", "macro_briefing"), ("competitor", "competitor_briefing")):
+        for item in report[key].get("evidence", []):
+            evidence[(name, item["id"])] = item
+    def reference_numbers(source, identifiers):
+        return [
+            str(references.setdefault((source, identifier), len(references) + 1))
+            for identifier in identifiers if (source, identifier) in evidence
+        ]
+
+    def valuation_impacts(source):
+        drivers = [item for item in report["valuation_drivers"] if item["source"] == source]
+        for driver in drivers:
+            citations = reference_numbers(source, driver["evidence_ids"])
+            note = f" [{', '.join(citations)}]" if citations else ""
+            paragraph(f"{label(driver['topic'])} · {driver['impact']} Model sensitivity: {driver['model_lever']}.{note}")
+
+    heading("Macro environment catalysts")
+    macro = report["macro_briefing"]
+    if macro.get("summary"):
+        paragraph(macro["summary"], "small")
+    developments = []
+    for section, detail in macro.get("sections", {}).items():
+        for item in detail.get("key_developments", []):
+            citations = reference_numbers("macro", [item["evidence_id"]])
+            source = evidence.get(("macro", item["evidence_id"]), {})
+            headline = item["headline"] + (f" [{citations[0]}]" if citations else "")
+            excerpt = source.get("summary") or ""
+            if excerpt and excerpt.casefold() != item["headline"].casefold():
+                headline += " — " + (excerpt[:300].rsplit(" ", 1)[0] + "…" if len(excerpt) > 300 else excerpt)
+            developments.append((label(section), source.get("published_on", "—"), headline))
+    table(("Policy area", "Published", "Key development"), developments, (1.1, .8, 3.1))
+    if not developments and not any(item["source"] == "macro" for item in report["valuation_drivers"]):
+        paragraph("No relevant macro catalysts were verified.")
+    valuation_impacts("macro")
+
+    heading("Competition and industry positioning")
     competitor = report["competitor_briefing"]
     table(("Competitor", "Competing products"), [
         (item["company"], ", ".join(product["competitor_product"] for product in item.get("competing_products", [])) or "—")
@@ -410,23 +447,17 @@ def render_pdf(draft, destination):
     if not comparisons:
         paragraph("No comparable market-share figures were available.", "small")
 
-    references = {}
-    evidence = {}
-    for name, key in (("macro", "macro_briefing"), ("competitor", "competitor_briefing")):
-        for item in report[key].get("evidence", []):
-            evidence[(name, item["id"])] = item
-    for driver in report["valuation_drivers"]:
-        citations = []
-        for identifier in driver["evidence_ids"]:
-            key = driver["source"], identifier
-            if key in evidence:
-                citations.append(str(references.setdefault(key, len(references) + 1)))
-        note = f" [{', '.join(citations)}]" if citations else ""
-        paragraph(f"{label(driver['topic'])} · {driver['impact']} Model sensitivity: {driver['model_lever']}.{note}")
-    if not report["valuation_drivers"]:
-        paragraph("No sourced macro or competitive impact was available.", "small")
+    valuation_impacts("competitor")
 
     if dcf.get("scenarios") and dcf.get("inputs"):
+        aligned = [item for item in dcf["scenarios"] if item.get("forecast")]
+        if aligned:
+            heading("Free cash flow forecast")
+            table(("Year", *(str(item["name"]).capitalize() + " · USD" for item in aligned)), [
+                (year + 1, *(number(item["forecast"][year]["fcff_usd"], prefix="$") for item in aligned))
+                for year in range(dcf["forecast_years"])
+            ], (.7, *(1.4 for _ in aligned)), numeric=tuple(range(1, len(aligned) + 1)))
+
         heading("DCF calculation audit")
         scenario = next(
             (item for item in dcf["scenarios"] if str(item["name"]).casefold() == "base"),

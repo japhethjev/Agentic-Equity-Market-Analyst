@@ -5,7 +5,7 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from agents.financial_analysis_agent import financial_analysis_agent
+from agents.financial_analysis_agent import financial_analysis_agent, prepare_dcf_starting_inputs
 from agents.financial_statements_agent import financial_statements_agent
 from agents.macro_environment_agent import macro_environment_agent
 from agents.market_competitor_agent import market_competitor_agent
@@ -203,7 +203,8 @@ def build_valuation_agent(
             except (ValueError, KeyError, TypeError, OSError) as error:
                 LOGGER.warning("Financial ratio analysis failed", exc_info=True)
                 return {"financial_research": {
-                    **branch, "analysis": ratios, "analysis_error": type(error).__name__,
+                    **branch, "analysis": {**ratios, **prepare_dcf_starting_inputs(snapshot)},
+                    "analysis_error": type(error).__name__,
                     "_status": {**branch["_status"], "status": "partial"},
                 }, "fiscal_prices": prices}
         return {"financial_research": {**branch, "analysis": ratios}, "fiscal_prices": prices}
@@ -227,6 +228,7 @@ def build_valuation_agent(
         report["dcf_review"] = draft_dcf(
             outputs["financial_research"].get("statements", {}),
             state.get("dcf_assumptions"),
+            starting_inputs=outputs["financial_research"].get("analysis", {}).get("dcf_starting_inputs"),
         )
         report["relative_valuation"] = relative_valuation(report, state.get("peer_comparables", []))
         update_provisional_dcf(report)

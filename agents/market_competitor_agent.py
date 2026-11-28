@@ -1,15 +1,28 @@
 """LangGraph workflow for evidence-backed competitive intelligence."""
 
 from datetime import UTC, date, datetime
+import re
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from tools.competitive_sources import MarketShareSource, fetch_market_share_report
-from tools.competitor_analysis import clean, scan_competitors
+from tools.competitive_sources import CompetitorFeed, MarketShareSource, fetch_market_share_report
+from tools.competitor_analysis import clean, company_key, official_product, scan_competitors
 from tools.ingestion import IngestionError
 from tools.macro_news import NEWS_FEEDS
 from tools.macro_sources import MacroFeed, fetch_macro_feed
+
+
+NEWSROOMS = (
+    CompetitorFeed("Amazon", "https://aws.amazon.com/about-aws/whats-new/recent/feed/",
+                   ("aws", "cloud", "datacenter", "data center", "ai infrastructure")),
+    CompetitorFeed("Google", "https://blog.google/rss/",
+                   ("cloud", "ai", "search", "android", "workspace")),
+    CompetitorFeed("Microsoft", "https://blogs.microsoft.com/feed/",
+                   ("azure", "cloud", "copilot", "enterprise software", "ai")),
+    CompetitorFeed("Apple", "https://www.apple.com/newsroom/rss-feed.rss",
+                   ("iphone", "ipad", "app store", "apple intelligence")),
+)
 
 
 class MarketCompetitorState(TypedDict, total=False):
@@ -48,7 +61,7 @@ def prepare_context(state: MarketCompetitorState) -> dict:
         "lookback_days": lookback,
         "company_context": {
             "ticker": ticker, "company_name": company, "industry": industry,
-            "markets": markets, "aliases": sorted({company, *aliases}),
+            "markets": markets, "aliases": sorted({company, company_key(company), *aliases} - {""}),
         },
     }
 
@@ -82,10 +95,12 @@ def synthesize(state: MarketCompetitorState) -> dict:
 def build_market_competitor_agent(
     feeds: tuple[MacroFeed, ...] = NEWS_FEEDS,
     share_sources: tuple[MarketShareSource, ...] = (),
+    competitor_feeds: tuple[CompetitorFeed, ...] = NEWSROOMS,
 ):
     """Compile a scan using publisher feeds chosen by the operator."""
     configured_feeds = tuple(feeds)
     configured_share_sources = tuple(share_sources)
+    newsrooms = {company_key(feed.company): feed for feed in competitor_feeds}
 
     def collect_sources(state: MarketCompetitorState) -> dict:
         records = []
@@ -113,6 +128,35 @@ def build_market_competitor_agent(
             else:
                 shares.extend(observations)
                 status.update(status="collected", records=len(observations))
+            statuses.append(status)
+        context = state["company_context"]
+        preliminary = scan_competitors(
+            context, records, state.get("supplied_evidence", []) + shares,
+            date.fromisoformat(state["as_of"]), state["lookback_days"],
+        )
+        known_rivals = [
+            (rival["company"], newsrooms[company_key(rival["company"])])
+            for rival in preliminary["competitors"] if company_key(rival["company"]) in newsrooms
+        ]
+        for rival_name, newsroom in known_rivals[:4]:
+            status = {"source": f"{newsroom.company} newsroom", "url": newsroom.url, "type": "company_newsroom"}
+            feed = MacroFeed(status["source"], newsroom.url, "business_news", ("GLOBAL",))
+            try:
+                items = fetch_macro_feed(feed)
+            except IngestionError as error:
+                status.update(status="failed", error_kind=error.kind)
+            else:
+                relevant = []
+                for item in items:
+                    body = f'{item["title"]} {item.get("summary", "")}'.casefold()
+                    if any(re.search(rf"(?<!\w){re.escape(topic.casefold())}(?!\w)", body)
+                           for topic in newsroom.topics):
+                        relevant.append({
+                            **item, "type": "rivalry", "competitor": rival_name,
+                            "competitor_product": official_product(item["title"]),
+                        })
+                shares.extend(relevant)
+                status.update(status="collected", records=len(relevant))
             statuses.append(status)
         return {"publisher_news": records, "market_share_records": shares, "source_status": statuses}
 

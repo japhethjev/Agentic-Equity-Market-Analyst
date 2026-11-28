@@ -5,6 +5,8 @@ from typing import TypedDict
 
 from langgraph.graph import StateGraph, START, END
 
+from tools.sec_dcf_inputs import build_dcf_starting_inputs
+
 from tools.financial_analysis.liquidity_history import build_liquidity_history
 from tools.financial_analysis.liquidity_validation import validate_liquidity_history
 from tools.financial_analysis.liquidity_presentation import prepare_liquidity_tables
@@ -28,6 +30,8 @@ from tools.financial_analysis.statement_ratios import (
 
 class FinancialAnalysisState(TypedDict, total=False):
     ticker: str
+    company_facts: dict
+    dcf_starting_inputs: dict
     annual_income_statements: list[dict]
     quarterly_income_statements: list[dict]
     ttm_income_statements: list[dict]
@@ -148,6 +152,10 @@ def analyse_solvency_and_valuation(state: FinancialAnalysisState) -> dict:
     }
 
 
+def prepare_dcf_starting_inputs(state: FinancialAnalysisState) -> dict:
+    return {"dcf_starting_inputs": build_dcf_starting_inputs(state)}
+
+
 def build_financial_analysis_agent():
     """Compile the initial financial analysis workflow."""
     graph = StateGraph(FinancialAnalysisState)
@@ -169,7 +177,9 @@ def build_financial_analysis_agent():
     graph.add_edge("calculate_liquidity", "validate_liquidity")
     graph.add_edge("validate_liquidity", "present_liquidity")
     graph.add_edge("present_liquidity", "analyse_solvency_and_valuation")
-    graph.add_edge("analyse_solvency_and_valuation", END)
+    graph.add_node("prepare_dcf_starting_inputs", prepare_dcf_starting_inputs)
+    graph.add_edge("analyse_solvency_and_valuation", "prepare_dcf_starting_inputs")
+    graph.add_edge("prepare_dcf_starting_inputs", END)
 
     return graph.compile()
 

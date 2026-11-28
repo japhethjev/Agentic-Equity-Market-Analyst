@@ -78,6 +78,7 @@ def company_page():
         markets = st.text_input("Operating markets", "US", help="Comma-separated country codes.")
         with st.expander("Research inputs"):
             industry = st.text_input("Industry override")
+            topics = st.text_input("Products or policy topics", help="Optional comma-separated keywords for the macro scan.")
             peer_rows = peer_editor()
         submitted = st.form_submit_button("Run research", type="primary")
 
@@ -97,6 +98,7 @@ def company_page():
                     "ticker": ticker, "industry": industry,
                     "markets": [code.strip() for code in markets.split(",") if code.strip()],
                     "peer_comparables": comparables,
+                    "keywords": [topic.strip() for topic in topics.split(",") if topic.strip()],
                 })
             st.session_state["company_research_result"] = result
         except (ValueError, OSError) as error:

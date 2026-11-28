@@ -121,3 +121,26 @@ def test_configured_market_share_csv_is_ingested_and_cited():
     assert comparison["rows"][-1]["gap_vs_company_pp"] == -10
     assert result["evidence"][0]["url"] == source.url
     assert result["source_status"][0]["records"] == 2
+
+
+def test_confirmed_rival_newsroom_adds_product_and_cited_threat():
+    from tools.competitive_sources import CompetitorFeed
+
+    publisher = MacroFeed("Publisher", "https://example.org/business", "business_news", ("GLOBAL",))
+    official = CompetitorFeed("Zenith Corporation", "https://zenith.example.org/releases.rss", ("mobile",))
+    newsroom = {
+        **citation("Zenith launches Falcon Pro for mobile devices", "official-release"),
+        "url": "https://zenith.example.org/falcon", "source": "Zenith newsroom",
+    }
+    with patch("agents.market_competitor_agent.fetch_macro_feed", side_effect=[
+        [citation("Acme rival Zenith expands into mobile devices", "rival")], [newsroom],
+    ]) as fetch:
+        result = build_market_competitor_agent((publisher,), competitor_feeds=(official,)).invoke(
+            COMPANY
+        )["competitor_briefing"]
+
+    assert fetch.call_args_list[-1].args[0].url == official.url
+    rival, = result["competitors"]
+    assert rival["competing_products"][0]["competitor_product"] == "Falcon Pro"
+    assert any(threat["type"] == "product_substitution" for threat in rival["threats"])
+    assert any(item["url"] == newsroom["url"] for item in result["evidence"])

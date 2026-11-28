@@ -14,6 +14,8 @@ NEWS_FEEDS = (
               "business_news", ("GLOBAL",), ("www.cnn.com", "cnn.com", "edition.cnn.com")),
     MacroFeed("The Wall Street Journal", "https://feeds.a.dj.com/rss/WSJcomUSBusiness.xml",
               "business_news", ("GLOBAL",), ("www.wsj.com", "wsj.com")),
+    MacroFeed("The New York Times", "https://rss.nytimes.com/services/xml/rss/nyt/Business.xml",
+              "business_news", ("GLOBAL",), ("www.nytimes.com",)),
     MacroFeed("Sky News", "https://feeds.skynews.com/feeds/rss/business.xml",
               "business_news", ("GLOBAL",), ("news.sky.com",)),
 )

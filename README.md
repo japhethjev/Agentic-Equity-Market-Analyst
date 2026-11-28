@@ -411,3 +411,25 @@ Market Data Agent accepts any valid U.S. listing symbol, including dot or
 hyphen share-class notation. Recent listings retain their available quotes
 even when there is too little history for volatility. Coverage still depends
 on Yahoo Finance and the runtime's network access.
+
+### How the research reaches the valuation report
+
+The Financial Analysis Agent emits SEC-derived DCF starting inputs with
+filing provenance. The Valuation Agent projects five years of free cash flow
+by default for each reviewed scenario, discounts those forecasts, and includes
+the forecast rows and DCF bridge in the PDF. Missing inputs are reported.
+
+**Macro environment catalysts** shows relevant Fed and business-publisher
+developments by policy area, with dated evidence and the possible effect
+on valuation assumptions. **Competition and industry positioning** shows
+cited rival products, threats, and market share where comparable figures are
+available. Publisher scans include CNN Business, Bloomberg, The New York
+Times, Sky News, and The Wall Street Journal.
+
+Once a rival has been identified from cited evidence, the competitor agent
+checks matching configured company newsrooms for product announcements. Use
+`CompetitorFeed(company, url, topics)` with
+`build_market_competitor_agent(competitor_feeds=(...))` to configure additional
+official RSS or Atom feeds for your sector. A newsroom announcement is a
+company claim. Research access depends on each provider and the host's
+network policy.

@@ -134,3 +134,18 @@ def shares_estimate(statements):
         "source": "financial_statements", "period_end": end, "accessions": source_ids,
         "explanation": f"{label} outstanding. Review the date and share-class basis.",
     }
+
+
+def build_dcf_starting_inputs(statements):
+    """Return available SEC-derived inputs and their filing evidence."""
+    balances = statements.get("balance_sheets", [])
+    balance = max(balances, key=lambda item: item["period_end"], default={})
+    derived = {
+        "base_fcff": cash_flow_estimate(statements),
+        "net_debt": net_debt_estimate(balance),
+        "shares_outstanding": shares_estimate(statements),
+    }
+    return {
+        name: {"value": str(item[0]), "provenance": item[1]}
+        for name, item in derived.items() if item is not None
+    }

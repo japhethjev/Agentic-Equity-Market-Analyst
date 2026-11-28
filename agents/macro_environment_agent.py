@@ -7,6 +7,7 @@ from langgraph.graph import END, START, StateGraph
 
 from tools.ingestion import IngestionError
 from tools.macro_analysis import build_briefing, select_evidence
+from tools.competitor_analysis import company_key
 from tools.macro_news import NEWS_FEEDS, article_host_allowed, fetch_article_description
 from tools.macro_sources import MacroFeed, fetch_macro_feed
 
@@ -73,7 +74,10 @@ def filter_evidence(state: MacroEnvironmentState) -> dict:
     context = state["company_context"]
     terms = sorted({
         term.strip().casefold()
-        for term in [context["industry"], context["company_name"], *state.get("keywords", [])]
+        for term in [
+            context["industry"], context["company_name"], company_key(context["company_name"]),
+            *state.get("keywords", []),
+        ]
         if term.strip()
     })
     evidence, excluded = select_evidence(
