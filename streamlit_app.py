@@ -75,7 +75,7 @@ def peer_editor():
 def company_page():
     st.header("U.S. company valuation")
     with st.form("company_research"):
-        ticker = st.text_input("U.S. ticker", placeholder="Enter a ticker, e.g. MSFT")
+        ticker = st.text_input("U.S. ticker or company name", placeholder="e.g. MSFT or Microsoft")
         markets = st.text_input("Operating markets", "US", help="Comma-separated country codes.")
         industry = st.selectbox(
             "Industry", ["", *industry_labels()], format_func=lambda value: value or "Detect from ticker",
@@ -102,7 +102,7 @@ def company_page():
                 )
             with st.spinner("Running the four research workflows…"):
                 result = valuation_agent.invoke({
-                    "ticker": ticker, "industry": industry,
+                    "ticker": ticker, "resolve_listing": True, "industry": industry,
                     "markets": [code.strip() for code in markets.split(",") if code.strip()],
                     "peer_comparables": comparables,
                     "keywords": [topic.strip() for topic in topics.split(",") if topic.strip()],

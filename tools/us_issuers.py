@@ -48,33 +48,64 @@ def sec_directory(url, key, validator):
     return data
 
 
-def resolve_us_issuer(ticker):
-    symbol = listing_symbol(ticker)
+def issuer_name_key(name):
+    words = re.findall(r"[a-z0-9]+", name.casefold()) if isinstance(name, str) else []
+    if words and words[-1] in {"inc", "incorporated", "corp", "corporation", "plc", "ltd", "limited"}:
+        words.pop()
+    return " ".join(words)
+
+
+def resolve_us_issuer(query):
+    if not isinstance(query, str) or not query.strip():
+        raise ValueError("Enter a U.S. ticker or company name.")
+    try:
+        symbol = listing_symbol(query)
+    except ValueError:
+        symbol = None
     required = {"cik", "name", "ticker", "exchange"}
     directory = sec_directory(
         LISTINGS, "exchange-listings",
         lambda data: isinstance(data, dict) and isinstance(data.get("fields"), list)
         and required.issubset(data["fields"]) and isinstance(data.get("data"), list),
     )
-    matches = {}
+    ticker_matches = {}
+    name_matches = {}
+    name_key = issuer_name_key(query)
     for row in directory["data"]:
         if not isinstance(row, list) or len(row) != len(directory["fields"]):
             continue
         item = dict(zip(directory["fields"], row))
-        if isinstance(item["ticker"], str) and item["ticker"].upper().replace(".", "-") == symbol:
-            if type(item["cik"]) is int and item["cik"] > 0:
-                matches[item["cik"]] = item
+        if type(item["cik"]) is not int or item["cik"] <= 0:
+            continue
+        try:
+            ticker = listing_symbol(item["ticker"])
+        except ValueError:
+            continue
+        key = (item["cik"], ticker)
+        if ticker == symbol:
+            ticker_matches[key] = item
+        if name_key and issuer_name_key(item["name"]) == name_key:
+            name_matches[key] = item
 
+    matches = ticker_matches or name_matches
     if len(matches) != 1:
-        kind = "ambiguous_listing" if matches else "unmapped_listing"
-        raise IngestionError("SEC directory", kind, f"Could not identify a unique SEC issuer for {symbol}.")
+        if matches:
+            tickers = ", ".join(sorted({ticker for _, ticker in matches}))
+            raise IngestionError(
+                "SEC directory", "ambiguous_listing",
+                f"More than one listing matches {query.strip()}. Enter a specific ticker: {tickers}.",
+            )
+        raise IngestionError(
+            "SEC directory", "unmapped_listing",
+            f"No U.S. listing matched {query.strip()}. Check the company name or enter its ticker.",
+        )
 
-    cik, entry = next(iter(matches.items()))
+    (cik, ticker), entry = next(iter(matches.items()))
     profile_url = SUBMISSIONS.format(cik=cik)
     cik_column = directory["fields"].index("cik")
     ticker_column = directory["fields"].index("ticker")
     result = {
-        "status": "resolved", "cik": cik, "name": entry["name"], "exchange": entry["exchange"],
+        "status": "resolved", "cik": cik, "ticker": ticker, "name": entry["name"], "exchange": entry["exchange"],
         "listing_source": LISTINGS, "industry": None,
         "listing_symbols": sorted({
             row[ticker_column].upper().replace(".", "-")

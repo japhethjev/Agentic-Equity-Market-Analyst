@@ -23,6 +23,7 @@ from tools.valuation_report import render_report
 
 class ValuationAgentState(TypedDict, total=False):
     ticker: str
+    resolve_listing: bool
     cik: int
     company_name: str
     industry: str
@@ -51,7 +52,9 @@ BRANCHES = ("market_data", "financial_research", "macro_environment", "market_co
 
 
 def prepare(state):
-    ticker = listing_symbol(state.get("ticker"))
+    query = state.get("ticker")
+    strict_lookup = state.get("resolve_listing", False)
+    ticker = None if strict_lookup else listing_symbol(query)
     company = state.get("company_name", "").strip()
     industry = state.get("industry", "").strip()
     cik = state.get("cik")
@@ -59,7 +62,7 @@ def prepare(state):
         raise ValueError("CIK must be a positive integer.")
 
     supplied = state.get("research_outputs", {})
-    needs_issuer = (
+    needs_issuer = strict_lookup or (
         (cik is None and "financial_research" not in supplied)
         or (not (company and industry) and (
             "macro_environment" not in supplied or "market_competitor" not in supplied
@@ -68,13 +71,16 @@ def prepare(state):
     issuer = {"status": "supplied"} if cik else {"status": "not_requested"}
     if needs_issuer:
         try:
-            issuer = resolve_us_issuer(ticker)
+            issuer = resolve_us_issuer(query if strict_lookup else ticker)
         except IngestionError as error:
+            if strict_lookup:
+                raise
             issuer = {"status": "unavailable", "error_kind": error.kind}
         else:
             if cik is not None and cik != issuer["cik"]:
                 raise ValueError("The supplied CIK does not match the SEC listing for this ticker.")
             cik = issuer["cik"]
+            ticker = issuer.get("ticker") or ticker
 
     markets = sorted({item.strip().upper() for item in state.get("markets", ["US"])})
     if not markets or any(len(item) != 2 or not item.isascii() or not item.isalpha() for item in markets):

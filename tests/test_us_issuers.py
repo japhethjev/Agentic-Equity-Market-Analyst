@@ -75,3 +75,31 @@ def test_issuer_resolution_rejects_ambiguous_symbols(monkeypatch):
     })
     with pytest.raises(IngestionError, match="ambiguous_listing"):
         resolve_us_issuer("DUP")
+
+
+def test_company_name_resolves_to_actual_ticker_and_multi_class_names_need_symbol(monkeypatch):
+    directory = {
+        "fields": ["cik", "name", "ticker", "exchange"],
+        "data": [
+            [1045810, "NVIDIA CORP", "NVDA", "Nasdaq"],
+            [1652044, "Alphabet Inc.", "GOOG", "Nasdaq"],
+            [1652044, "Alphabet Inc.", "GOOGL", "Nasdaq"],
+        ],
+    }
+    monkeypatch.setattr("tools.us_issuers.sec_directory", lambda url, *_: directory if url == LISTINGS else {})
+    assert resolve_us_issuer("NVIDIA")["ticker"] == "NVDA"
+    assert resolve_us_issuer("NVIDIA Corporation")["ticker"] == "NVDA"
+    assert resolve_us_issuer("GOOGL")["ticker"] == "GOOGL"
+    with pytest.raises(IngestionError, match="GOOG, GOOGL"):
+        resolve_us_issuer("Alphabet")
+
+
+def test_web_lookup_dispatches_resolved_ticker(monkeypatch):
+    from agents.valuation_agent import prepare
+
+    monkeypatch.setattr("agents.valuation_agent.resolve_us_issuer", lambda name: {
+        "status": "resolved", "cik": 1045810, "ticker": "NVDA", "name": "NVIDIA CORP",
+    })
+    result = prepare({"ticker": "NVIDIA", "resolve_listing": True})
+    assert result["company_context"]["ticker"] == "NVDA"
+    assert result["company_context"]["cik"] == 1045810
