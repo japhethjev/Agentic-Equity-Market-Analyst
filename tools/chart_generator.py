@@ -47,7 +47,7 @@ def generate_market_charts(
         else:
             trace = go.Scatter(
                 x=data.index, y=values,
-                mode="lines", name=ylabel
+                mode="markers" if len(data) == 1 else "lines", name=ylabel
             )
 
         fig = go.Figure(data=[trace])

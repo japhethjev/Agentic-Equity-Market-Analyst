@@ -108,7 +108,9 @@ def read_branch(name, state, run, *, briefing_key=None):
                 "annual_income_statements", "ttm_income_statements", "balance_sheets", "ttm_cash_flows",
             )) or (mode == "supplied" and not result.get("analysis")):
                 status = "partial"
-        elif name == "market_data" and not result.get("statistics"):
+        elif name == "market_data" and (
+            not result.get("statistics") or result["statistics"].get("status") == "limited_history"
+        ):
             status = "partial"
 
         if briefing_key:

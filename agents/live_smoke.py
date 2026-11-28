@@ -16,7 +16,13 @@ def check_market(ticker):
         Path(path).is_file() for path in result["charts"].values()
     ):
         raise ValueError("Expected non-empty price history and three chart files.")
-    return f'{len(result["prices"])} daily prices, three charts'
+    quote = result.get("market_quote", {})
+    if not quote.get("date") or not quote.get("currency") or not result.get("closing_prices"):
+        raise ValueError("Expected a dated Yahoo Finance quote with a currency and daily closes.")
+    return (
+        f'{result["ticker"]} · {quote["currency"]} {quote["price"]:,.2f} ({quote["date"]}), '
+        f'{len(result["closing_prices"])} daily closes, three charts'
+    )
 
 
 def check_statements(ticker, cik):
@@ -32,17 +38,22 @@ def check_statements(ticker, cik):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ticker", default="AAPL")
+    parser.add_argument("--ticker", nargs="+", default=["AAPL"], help="One or more U.S. listing symbols.")
+    parser.add_argument("--market-only", action="store_true", help="Check Yahoo Finance without calling the SEC.")
     parser.add_argument("--cik", type=int, default=320193)
     args = parser.parse_args()
+    if len(args.ticker) > 1 and not args.market_only:
+        parser.error("Use --market-only with multiple tickers, or provide one ticker and its SEC CIK.")
 
     # An upstream provider check must reach the network.
     os.environ["INGESTION_CACHE_DIR"] = ""
     failures = 0
     checks: dict[str, Callable[[], str]] = {
-        "Market data": lambda: check_market(args.ticker),
-        "Financial statements": lambda: check_statements(args.ticker, args.cik),
+        f"Market data {ticker}": lambda ticker=ticker: check_market(ticker)
+        for ticker in args.ticker
     }
+    if not args.market_only:
+        checks["Financial statements"] = lambda: check_statements(args.ticker[0], args.cik)
     for label, check in checks.items():
         try:
             print(f"{label}: {check()}")

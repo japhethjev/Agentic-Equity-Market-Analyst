@@ -67,3 +67,22 @@ def test_agent_propagates_market_data_errors(monkeypatch):
         module.market_data_agent.invoke(
             {"ticker": "INVALID"}
         )
+
+
+def test_share_class_alias_and_recent_listing_keep_market_quote(sample_prices, monkeypatch):
+    one_day = sample_prices.iloc[:1].copy()
+    one_day.attrs["market_quote"] = {
+        "price": 100, "date": "2026-01-05", "currency": "USD", "source": "Yahoo Finance",
+    }
+
+    def mock_prices(ticker):
+        assert ticker == "BRK-B"
+        return one_day.copy()
+
+    monkeypatch.setattr(module, "get_stock_prices", mock_prices)
+    monkeypatch.setattr(module, "generate_market_charts", lambda data, ticker: {})
+    result = module.market_data_agent.invoke({"ticker": "brk.b"})
+    assert result["ticker"] == "BRK-B"
+    assert result["market_quote"]["price"] == 100
+    assert result["statistics"]["status"] == "limited_history"
+    assert result["statistics"]["annualised_volatility"] is None

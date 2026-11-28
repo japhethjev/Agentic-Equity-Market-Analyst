@@ -399,3 +399,15 @@ Choose P/E, P/S, or P/B and enter the company, multiple value, observation
 date, and source URL. Use trailing multiples for P/E and P/S and latest
 reported book value for P/B. Blank or incomplete peer rows leave the other
 research branches available.
+
+To check Yahoo Finance across several U.S. listings from the app's host:
+
+```bash
+python -m agents.live_smoke --market-only --ticker MSFT BRK.B XOM
+```
+
+The check reports a dated quote and daily close count for each ticker. The
+Market Data Agent accepts any valid U.S. listing symbol, including dot or
+hyphen share-class notation. Recent listings retain their available quotes
+even when there is too little history for volatility. Coverage still depends
+on Yahoo Finance and the runtime's network access.

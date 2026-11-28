@@ -6,6 +6,7 @@ import pandas as pd
 from langgraph.graph import StateGraph, START, END
 
 from tools.market_data import get_stock_prices
+from tools.us_issuers import listing_symbol
 from tools.return_calculator import (
     calculate_returns,
     calculate_performance_statistics,
@@ -27,7 +28,7 @@ class MarketDataState(TypedDict, total=False):
 
 
 def retrieve_prices(state: MarketDataState) -> dict:
-    ticker = state["ticker"].strip().upper()
+    ticker = listing_symbol(state["ticker"])
     prices = get_stock_prices(ticker)
 
     return {
@@ -43,7 +44,16 @@ def retrieve_prices(state: MarketDataState) -> dict:
 
 def analyse_returns(state: MarketDataState) -> dict:
     results = calculate_returns(state["prices"])
-    statistics = calculate_performance_statistics(results)
+    if len(results) >= 3:
+        statistics = calculate_performance_statistics(results)
+    else:
+        # New listings can have a valid close before volatility is measurable.
+        statistics = {
+            "observations": len(results) - 1,
+            "cumulative_return": float(results["Cumulative_Return"].iloc[-1]) if len(results) > 1 else None,
+            "annualised_volatility": None,
+            "status": "limited_history",
+        }
 
     return {
         "returns": results,
@@ -79,7 +89,11 @@ market_data_agent = build_market_data_agent()
 
 
 if __name__ == "__main__":
-    result = market_data_agent.invoke({"ticker": "AAPL"})
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("ticker")
+    result = market_data_agent.invoke({"ticker": parser.parse_args().ticker})
 
     print("\nMARKET DATA AGENT EXECUTION SUCCESSFUL")
     print("Ticker:", result["ticker"])
@@ -88,10 +102,8 @@ if __name__ == "__main__":
 
     print("\nPERFORMANCE STATISTICS")
     for key, value in result["statistics"].items():
-        if key == "observations":
-            print(f"{key}: {value}")
-        else:
-            print(f"{key}: {value:.2%}")
+        display = f"{value:.2%}" if isinstance(value, float) else value
+        print(f"{key}: {display if display is not None else 'unavailable'}")
 
     print("\nGENERATED CHARTS")
     for name, path in result["charts"].items():
