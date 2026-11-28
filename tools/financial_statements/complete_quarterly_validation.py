@@ -25,7 +25,11 @@ MONETARY_METRICS = (
 def validate_complete_quarterly_income_statement(statement: dict) -> dict:
     """Validate monetary accounts and per-share metrics independently."""
 
-    metrics = statement.get("metrics", {})
+    # Interest expense is supplementary to the core 14-metric statement.
+    metrics = {
+        name: record for name, record in statement.get("metrics", {}).items()
+        if name != "interest_expense"
+    }
 
     monetary_statement = {
         "period_end": statement.get("period_end"),

@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch
 import pytest
 import requests
 
+from tools.ingestion import IngestionError
 from tools.financial_statements.sec_edgar import (
     get_company_facts,
     get_financial_concept,
@@ -80,16 +81,14 @@ def test_sec_http_error(monkeypatch):
         "Test Research test@example.com",
     )
 
-    response = Mock()
-    response.raise_for_status.side_effect = (
-        requests.exceptions.HTTPError("403 Forbidden")
-    )
+    response = requests.Response()
+    response.status_code = 403
 
     with patch(
         "tools.financial_statements.sec_edgar.requests.get",
         return_value=response,
     ):
-        with pytest.raises(requests.exceptions.HTTPError):
+        with pytest.raises(IngestionError, match=r"SEC EDGAR.*access_denied.*403"):
             get_company_facts(320193)
 
 

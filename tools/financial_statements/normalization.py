@@ -24,7 +24,7 @@ def normalize_balance_sheet(extracted: dict) -> list[dict]:
 
             statement["metrics"][metric] = {
                 "value": Decimal(str(observation["val"])),
-                "unit": "USD",
+                "unit": result.get("unit", "USD"),
                 "source_accessions": [observation["accn"]],
                 "source_filed": observation["filed"],
                 "source_form": observation["form"],
@@ -32,7 +32,11 @@ def normalize_balance_sheet(extracted: dict) -> list[dict]:
             }
 
     return sorted(
-        periods.values(),
+        (
+            statement
+            for statement in periods.values()
+            if statement["metrics"].keys() != {"common_shares_outstanding"}
+        ),
         key=lambda statement: statement["period_end"],
         reverse=True,
     )

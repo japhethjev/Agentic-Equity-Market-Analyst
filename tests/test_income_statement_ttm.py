@@ -150,3 +150,29 @@ def test_ttm_loss_uses_basic_shares_for_diluted_eps():
     assert metrics["net_income"]["value"] == Decimal("-1200")
     assert metrics["diluted_eps"]["value"] == metrics["basic_eps"]["value"]
     assert metrics["basic_eps"]["value"] < 0
+
+
+def test_ttm_interest_expense_requires_all_four_quarters():
+    quarters = make_quarters()
+    for quarter in quarters:
+        quarter["metrics"]["interest_expense"] = {
+            **quarter["metrics"]["operating_income"], "value": Decimal("20"),
+        }
+
+    result = build_ttm_income_statements(quarters)[0]["metrics"]
+    assert result["interest_expense"]["value"] == 80
+    assert len(result["interest_expense"]["source_accessions"]) == 4
+
+    del quarters[0]["metrics"]["interest_expense"]
+    result = build_ttm_income_statements(quarters)[0]["metrics"]
+    assert "interest_expense" not in result
+
+
+def test_ttm_preserves_revenue_when_other_facts_are_missing():
+    quarters = make_quarters()
+    del quarters[0]["metrics"]["net_income"]
+    del quarters[0]["metrics"]["diluted_weighted_average_shares"]
+    result = build_ttm_income_statements(quarters)[0]["metrics"]
+    assert result["revenue"]["value"] == 1200
+    assert "net_income" not in result
+    assert "diluted_eps" not in result

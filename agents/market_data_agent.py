@@ -19,6 +19,7 @@ class MarketDataState(TypedDict, total=False):
     returns: pd.DataFrame
     statistics: dict
     charts: dict
+    market_quote: dict
     first_date: str
     latest_date: str
 
@@ -30,6 +31,7 @@ def retrieve_prices(state: MarketDataState) -> dict:
     return {
         "ticker": ticker,
         "prices": prices,
+        "market_quote": prices.attrs.get("market_quote", {}),
         "first_date": str(prices.index.min().date()),
         "latest_date": str(prices.index.max().date()),
     }

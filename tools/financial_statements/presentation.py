@@ -3,6 +3,7 @@
 from decimal import Decimal
 
 SHARE_METRICS = {
+    "common_shares_outstanding",
     "basic_weighted_average_shares",
     "diluted_weighted_average_shares",
 }

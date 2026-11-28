@@ -16,6 +16,7 @@ BALANCE_SHEET_CONCEPTS = {
     "noncurrent_long_term_debt": "LongTermDebtNoncurrent",
     "short_term_borrowings": "ShortTermBorrowings",
     "commercial_paper": "CommercialPaper",
+    "common_shares_outstanding": "CommonStockSharesOutstanding",
 }
 
 
@@ -83,6 +84,7 @@ def extract_balance_sheet(
     result = {}
 
     for metric_name, concept in BALANCE_SHEET_CONCEPTS.items():
+        unit = "shares" if metric_name == "common_shares_outstanding" else "USD"
         concept_data = facts.get(concept)
 
         if not concept_data:
@@ -93,7 +95,7 @@ def extract_balance_sheet(
             }
             continue
 
-        observations = concept_data.get("units", {}).get("USD", [])
+        observations = concept_data.get("units", {}).get(unit, [])
 
         selected = select_balance_sheet_observations(
             observations,
@@ -104,6 +106,7 @@ def extract_balance_sheet(
             "status": "available" if selected else "unavailable",
             "concept": concept,
             "observations": selected,
+            "unit": unit,
         }
 
     return result

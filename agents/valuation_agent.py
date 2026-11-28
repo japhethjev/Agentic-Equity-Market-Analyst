@@ -1,108 +1,221 @@
-"""LangGraph entry point for the live NVIDIA valuation workflow."""
+"""Coordinate the four research workflows and synthesize a company valuation."""
 
-import argparse
-from datetime import date, datetime, timedelta
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import TypedDict
-from uuid import uuid4
-from zoneinfo import ZoneInfo
 
-import requests
 from langgraph.graph import END, START, StateGraph
 
-from tools.valuation.dcf import value_company
-from tools.valuation.nvidia_data import load_fundamentals, load_market
-from tools.valuation.report import write_report
-from tools.valuation.workbook import write_workbook
+from agents.financial_analysis_agent import financial_analysis_agent
+from agents.financial_statements_agent import financial_statements_agent
+from agents.macro_environment_agent import macro_environment_agent
+from agents.market_competitor_agent import market_competitor_agent
+from agents.market_data_agent import market_data_agent
+from tools.company_valuation import build_report
+from tools.dcf_review import draft_dcf, update_provisional_dcf
+from tools.dcf_review import review_valuation as review_valuation
+from tools.ingestion import IngestionError
+from tools.relative_valuation import relative_valuation, update_price_target
+from tools.us_issuers import listing_symbol, resolve_us_issuer
+from tools.valuation_evidence import reconcile_evidence
+from tools.valuation_report import render_report
 
 
-class ValuationState(TypedDict, total=False):
+class ValuationAgentState(TypedDict, total=False):
     ticker: str
-    as_of: date
-    output_dir: Path
-    fundamentals: dict
-    market: dict
-    valuation: dict
-    artifacts: dict[str, str]
+    cik: int
+    company_name: str
+    industry: str
+    markets: list[str]
+    aliases: list[str]
+    keywords: list[str]
+    macro_evidence: list[dict]
+    competitor_evidence: list[dict]
+    valuation_prices: dict
+    dcf_assumptions: dict
+    peer_comparables: list[dict]
+    research_outputs: dict
+    company_context: dict
+    market_data: dict
+    financial_research: dict
+    macro_environment: dict
+    market_competitor: dict
+    evidence_check: dict
+    valuation_report: dict
+    report_markdown: str
 
 
-def retrieve_market(state: ValuationState) -> dict:
-    ticker = state["ticker"].strip().upper()
-    if ticker != "NVDA":
-        raise ValueError("The live valuation workflow currently supports NVIDIA (NVDA).")
-    new_york_today = datetime.now(ZoneInfo("America/New_York")).date()
-    as_of = state.get("as_of", new_york_today - timedelta(days=1))
-    if as_of >= new_york_today:
-        raise ValueError("The valuation cutoff must precede today's New York calendar date.")
-    return {"ticker": ticker, "as_of": as_of, "market": load_market(as_of)}
+BRANCHES = ("market_data", "financial_research", "macro_environment", "market_competitor")
 
 
-def retrieve_fundamentals(state: ValuationState) -> dict:
-    return {"fundamentals": load_fundamentals(state["market"]["close_date"])}
+def prepare(state):
+    ticker = listing_symbol(state.get("ticker"))
+    company = state.get("company_name", "").strip()
+    industry = state.get("industry", "").strip()
+    cik = state.get("cik")
+    if cik is not None and (type(cik) is not int or cik <= 0):
+        raise ValueError("CIK must be a positive integer.")
+
+    supplied = state.get("research_outputs", {})
+    needs_issuer = (
+        (cik is None and "financial_research" not in supplied)
+        or (not (company and industry) and (
+            "macro_environment" not in supplied or "market_competitor" not in supplied
+        ))
+    )
+    issuer = {"status": "supplied"} if cik else {"status": "not_requested"}
+    if needs_issuer:
+        try:
+            issuer = resolve_us_issuer(ticker)
+        except IngestionError as error:
+            issuer = {"status": "unavailable", "error_kind": error.kind}
+        else:
+            if cik is not None and cik != issuer["cik"]:
+                raise ValueError("The supplied CIK does not match the SEC listing for this ticker.")
+            cik = issuer["cik"]
+
+    markets = sorted({item.strip().upper() for item in state.get("markets", ["US"])})
+    if not markets or any(len(item) != 2 or not item.isascii() or not item.isalpha() for item in markets):
+        raise ValueError("Operating markets must be two-letter country codes.")
+    return {"company_context": {
+        "ticker": ticker, "company_name": issuer.get("name") or company or ticker,
+        "industry": industry or issuer.get("industry") or "Industry unavailable",
+        "markets": markets, "cik": cik, "issuer": issuer,
+        "market_scope": "user_supplied" if "markets" in state else "us_listing_default",
+    }}
 
 
-def calculate_valuation(state: ValuationState) -> dict:
-    return {"valuation": value_company(state["fundamentals"], state["market"])}
+def read_branch(name, state, run, *, briefing_key=None):
+    """Use a supplied output or run a workflow and capture its coverage."""
+    supplied = state.get("research_outputs", {})
+    mode = "supplied" if name in supplied else "live"
+    try:
+        result = supplied[name] if mode == "supplied" else run()
+        if not isinstance(result, dict) or not result:
+            raise ValueError("Empty research output.")
+        briefing = result.get(briefing_key, {}) if briefing_key else {}
+        if briefing_key and not briefing:
+            raise ValueError("Expected a research briefing.")
+        status = "available"
+        if briefing and briefing.get("status") != "evidence_available":
+            status = "partial" if briefing.get("evidence") else "unavailable"
+        if name == "financial_research":
+            statements = result.get("statements", {})
+            if not statements and not result.get("analysis"):
+                raise ValueError("Expected statements or ratio analysis.")
+            if statements.get("statement_coverage", {}).get("status") == "unsupported":
+                status = "unavailable"
+            elif not any(statements.get(key) for key in (
+                "annual_income_statements", "ttm_income_statements", "balance_sheets", "ttm_cash_flows",
+            )) or not result.get("analysis"):
+                status = "partial"
+        elif name == "market_data" and not result.get("statistics"):
+            status = "partial"
+
+        if briefing_key:
+            identity = briefing.get("company", {})
+        elif name == "financial_research":
+            identity = result.get("statements") or result.get("analysis") or {}
+        else:
+            identity = result
+        ticker = identity.get("ticker")
+        if ticker and listing_symbol(ticker) != state["company_context"]["ticker"]:
+            raise IngestionError("Research output", "security_mismatch", "Ticker does not match the company under review.")
+    except IngestionError as error:
+        return {name: {"_status": {"status": "failed", "mode": mode, "error_kind": error.kind}}}
+    except (ValueError, KeyError, TypeError, OSError) as error:
+        return {name: {"_status": {"status": "failed", "mode": mode, "error_kind": type(error).__name__}}}
+    return {name: {**result, "_status": {"status": status, "mode": mode}}}
 
 
-def publish_report(state: ValuationState) -> dict:
-    output_dir = Path(state.get("output_dir", "valuations")).resolve()
-    output_dir.mkdir(parents=True, exist_ok=True)
-    name = f'{state["ticker"]}-{state["market"]["close_date"]}'
-    destination = output_dir / f"{name}-{uuid4().hex[:12]}"
-    with TemporaryDirectory(prefix=".valuation-", dir=output_dir) as scratch:
-        staging = Path(scratch) / name
-        staging.mkdir()
-        data = (state["fundamentals"], state["market"], state["valuation"])
-        write_report(staging / "valuation-report.pdf", *data)
-        write_workbook(staging / "valuation-model.xlsx", *data)
-        staging.rename(destination)
-    return {
-        "artifacts": {
-            "report": str(destination / "valuation-report.pdf"),
-            "workbook": str(destination / "valuation-model.xlsx"),
+def build_valuation_agent(
+    market=market_data_agent,
+    statements=financial_statements_agent,
+    analysis=financial_analysis_agent,
+    macro=macro_environment_agent,
+    competitor=market_competitor_agent,
+):
+    """Compile the research graph. Custom workflows may supply extra data sources."""
+
+    def run_market(state):
+        return read_branch(
+            "market_data", state, lambda: market.invoke({"ticker": state["company_context"]["ticker"]}),
+        )
+
+    def run_financial(state):
+        def run():
+            context = state["company_context"]
+            if context["cik"] is None:
+                raise IngestionError("Financial research", "missing_cik", "An SEC issuer CIK is required.")
+            result = statements.invoke({"ticker": context["ticker"], "cik": context["cik"]})
+            try:
+                ratios = analysis.invoke({**result, "valuation_prices": state.get("valuation_prices", {})})
+            except (ValueError, KeyError, TypeError, OSError) as error:
+                return {"statements": result, "analysis_error": type(error).__name__}
+            return {"statements": result, "analysis": ratios}
+
+        return read_branch("financial_research", state, run)
+
+    def run_macro(state):
+        return read_branch(
+            "macro_environment", state,
+            lambda: macro.invoke({
+                **state["company_context"], "keywords": state.get("keywords", []),
+                "supplied_evidence": state.get("macro_evidence", []),
+            }),
+            briefing_key="macro_briefing",
+        )
+
+    def run_competitor(state):
+        return read_branch(
+            "market_competitor", state,
+            lambda: competitor.invoke({
+                **state["company_context"], "aliases": state.get("aliases", []),
+                "supplied_evidence": state.get("competitor_evidence", []),
+            }),
+            briefing_key="competitor_briefing",
+        )
+
+    def check_evidence(state):
+        return {"evidence_check": reconcile_evidence(
+            state["company_context"], {name: state[name] for name in BRANCHES},
+        )}
+
+    def synthesize(state):
+        outputs = {name: state[name] for name in BRANCHES}
+        evidence = state["evidence_check"]
+        incompatible_financials = {
+            "issuer_mismatch", "security_mismatch", "financial_currency_mismatch", "financial_unit_mismatch",
         }
-    }
+        if any(
+            issue["code"] in incompatible_financials and "relative" in issue["applies_to"]
+            for issue in evidence["issues"]
+        ):
+            outputs["financial_research"] = {
+                "_status": {**outputs["financial_research"]["_status"], "status": "excluded"},
+            }
+        report = build_report(state["company_context"], outputs)
+        report["evidence_check"] = evidence
+        report["dcf_review"] = draft_dcf(
+            outputs["financial_research"].get("statements", {}),
+            state.get("valuation_prices", {}),
+            state.get("dcf_assumptions"),
+        )
+        report["relative_valuation"] = relative_valuation(report, state.get("peer_comparables", []))
+        update_provisional_dcf(report)
+        update_price_target(report)
+        return {"valuation_report": report, "report_markdown": render_report(report)}
 
-
-def build_valuation_agent():
-    graph = StateGraph(ValuationState)
-    graph.add_node("market", retrieve_market)
-    graph.add_node("fundamentals", retrieve_fundamentals)
-    graph.add_node("dcf", calculate_valuation)
-    graph.add_node("report", publish_report)
-    graph.add_edge(START, "market")
-    graph.add_edge("market", "fundamentals")
-    graph.add_edge("fundamentals", "dcf")
-    graph.add_edge("dcf", "report")
-    graph.add_edge("report", END)
+    graph = StateGraph(ValuationAgentState)
+    graph.add_node("prepare", prepare)
+    graph.add_node("check_evidence", check_evidence)
+    graph.add_node("synthesize", synthesize)
+    graph.add_edge(START, "prepare")
+    for name, runner in zip(BRANCHES, (run_market, run_financial, run_macro, run_competitor)):
+        graph.add_node(f"collect_{name}", runner)
+        graph.add_edge("prepare", f"collect_{name}")
+    graph.add_edge([f"collect_{name}" for name in BRANCHES], "check_evidence")
+    graph.add_edge("check_evidence", "synthesize")
+    graph.add_edge("synthesize", END)
     return graph.compile()
 
 
 valuation_agent = build_valuation_agent()
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Run the live NVIDIA valuation agent.")
-    parser.add_argument("ticker", choices=["NVDA"], type=str.upper)
-    parser.add_argument("--as-of", type=date.fromisoformat, help="Include completed closes through YYYY-MM-DD.")
-    parser.add_argument("--output-dir", type=Path, default=Path("valuations"))
-    args = parser.parse_args()
-    state: ValuationState = {"ticker": args.ticker, "output_dir": args.output_dir}
-    if args.as_of is not None:
-        state["as_of"] = args.as_of
-    try:
-        result = valuation_agent.invoke(state)
-    except (ValueError, requests.RequestException) as exc:
-        parser.exit(1, f"Valuation failed: {exc}\n")
-    close = result["market"]
-    print(f'{args.ticker} reference close: ${close["price"]:,.2f} ({close["close_date"]})')
-    for name, values in result["valuation"]["results"].items():
-        print(f'{name}: ${values["per_share"]:,.2f} per share')
-    for kind, path in result["artifacts"].items():
-        print(f"{kind.capitalize()}: {path}")
-
-
-if __name__ == "__main__":
-    main()

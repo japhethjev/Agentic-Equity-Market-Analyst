@@ -1,5 +1,6 @@
 """LangGraph workflow for financial ratio analysis."""
 
+from decimal import Decimal
 from typing import TypedDict
 
 from langgraph.graph import StateGraph, START, END
@@ -16,6 +17,15 @@ from tools.financial_analysis.profitability_history import (
 )
 
 
+from tools.financial_analysis.statement_ratios import (
+    SOLVENCY_RATIOS,
+    VALUATION_RATIOS,
+    build_statement_ratio_histories,
+    prepare_statement_ratio_tables,
+    validate_statement_ratios,
+)
+
+
 class FinancialAnalysisState(TypedDict, total=False):
     ticker: str
     annual_income_statements: list[dict]
@@ -25,6 +35,13 @@ class FinancialAnalysisState(TypedDict, total=False):
     annual_cash_flows: list[dict]
     quarterly_cash_flows: list[dict]
     ttm_cash_flows: list[dict]
+    valuation_prices: dict[str, Decimal | int | float | str]
+    solvency: dict
+    solvency_validation: dict
+    solvency_tables: dict
+    valuation: dict
+    valuation_validation: dict
+    valuation_tables: dict
     liquidity: dict
     liquidity_validation: dict
     liquidity_tables: dict
@@ -73,13 +90,13 @@ def present_profitability(state: FinancialAnalysisState) -> dict:
 def calculate_liquidity(state: FinancialAnalysisState) -> dict:
     """Calculate historical liquidity across reporting frequencies."""
     balance_sheets = state["balance_sheets"]
-    quarterly_cash_flows = state["quarterly_cash_flows"]
+    quarterly_cash_flows = state.get("quarterly_cash_flows", [])
 
     liquidity = {}
 
     for period in ("annual", "quarterly", "ttm"):
         liquidity[period] = build_liquidity_history(
-            state[f"{period}_cash_flows"],
+            state.get(f"{period}_cash_flows", []),
             balance_sheets,
             period,
             quarterly_cash_flows=quarterly_cash_flows,
@@ -107,6 +124,30 @@ def present_liquidity(state: FinancialAnalysisState) -> dict:
     }
 
 
+def analyse_solvency_and_valuation(state: FinancialAnalysisState) -> dict:
+    """Calculate, validate and present solvency and valuation ratios."""
+    solvency, valuation = build_statement_ratio_histories(
+        {
+            period: state[f"{period}_income_statements"]
+            for period in ("annual", "quarterly", "ttm")
+        },
+        state["balance_sheets"],
+        state.get("valuation_prices", {}),
+    )
+    return {
+        "solvency": solvency,
+        "solvency_validation": validate_statement_ratios(solvency, SOLVENCY_RATIOS),
+        "solvency_tables": prepare_statement_ratio_tables(
+            solvency, SOLVENCY_RATIOS, "Solvency Ratio"
+        ),
+        "valuation": valuation,
+        "valuation_validation": validate_statement_ratios(valuation, VALUATION_RATIOS),
+        "valuation_tables": prepare_statement_ratio_tables(
+            valuation, VALUATION_RATIOS, "Valuation Ratio"
+        ),
+    }
+
+
 def build_financial_analysis_agent():
     """Compile the initial financial analysis workflow."""
     graph = StateGraph(FinancialAnalysisState)
@@ -119,13 +160,16 @@ def build_financial_analysis_agent():
     graph.add_node("validate_liquidity", validate_liquidity)
     graph.add_node("present_liquidity", present_liquidity)
 
+    graph.add_node("analyse_solvency_and_valuation", analyse_solvency_and_valuation)
+
     graph.add_edge(START, "calculate_profitability")
     graph.add_edge("calculate_profitability", "validate_profitability")
     graph.add_edge("validate_profitability", "present_profitability")
     graph.add_edge("present_profitability", "calculate_liquidity")
     graph.add_edge("calculate_liquidity", "validate_liquidity")
     graph.add_edge("validate_liquidity", "present_liquidity")
-    graph.add_edge("present_liquidity", END)
+    graph.add_edge("present_liquidity", "analyse_solvency_and_valuation")
+    graph.add_edge("analyse_solvency_and_valuation", END)
 
     return graph.compile()
 

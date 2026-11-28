@@ -46,6 +46,10 @@ INCOME_STATEMENT_CONCEPTS = {
     "diluted_weighted_average_shares": [
         "WeightedAverageNumberOfDilutedSharesOutstanding",
     ],
+    "interest_expense": [
+        "InterestExpense",
+        "InterestAndDebtExpense",
+    ],
 }
 
 METRIC_UNITS = {

@@ -1,13 +1,14 @@
 pandas
 numpy
-yfinance
+yfinance>=1.0
 plotly
 langgraph
 langchain-openai
 python-dotenv
 pytest
 requests
+curl_cffi
+reportlab>=4.2,<5
 lxml
-reportlab
 xlsxwriter
 streamlit>=1.42,<2

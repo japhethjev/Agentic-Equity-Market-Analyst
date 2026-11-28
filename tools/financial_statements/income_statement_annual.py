@@ -69,6 +69,13 @@ def build_annual_income_statements(
 
         for item in observations:
             period_end = item["end"]
+            if metric == "interest_expense":
+                operating_income = (
+                    periods.get(period_end, {}).get("metrics", {})
+                    .get("operating_income", {})
+                )
+                if operating_income.get("period_start") != item["start"]:
+                    continue
 
             statement = periods.setdefault(
                 period_end,

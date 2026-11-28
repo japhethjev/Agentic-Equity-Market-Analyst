@@ -36,6 +36,7 @@ class FinancialStatementsState(TypedDict, total=False):
     ticker: str
     cik: int
     company_facts: dict
+    statement_coverage: dict
     annual_income_statements: list[dict]
     quarterly_income_statements: list[dict]
     ttm_income_statements: list[dict]
@@ -55,10 +56,16 @@ def retrieve_company_facts(state: FinancialStatementsState) -> dict:
     if cik <= 0:
         raise ValueError("CIK must be a positive integer")
 
+    facts = get_company_facts(cik)
+    taxonomies = facts.get("facts", {})
     return {
         "cik": cik,
         "ticker": state["ticker"].strip().upper(),
-        "company_facts": get_company_facts(cik),
+        "company_facts": facts,
+        "statement_coverage": {
+            "status": "us_gaap_available" if taxonomies.get("us-gaap") else "unsupported",
+            "taxonomies": sorted(taxonomies),
+        },
     }
 
 

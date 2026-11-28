@@ -46,7 +46,7 @@ def build_quarterly_income_statements(
     concepts = extract_income_statement_concepts(company_facts)
     periods = {}
 
-    for metric in MONETARY_METRICS:
+    for metric in (*MONETARY_METRICS, "interest_expense"):
         details = concepts[metric]
 
         observations = build_rolling_quarterly_dataset(
@@ -56,6 +56,13 @@ def build_quarterly_income_statements(
 
         for item in observations:
             end = item["end"]
+            if metric == "interest_expense":
+                operating_income = (
+                    periods.get(end, {}).get("metrics", {})
+                    .get("operating_income", {})
+                )
+                if operating_income.get("period_start") != item["start"]:
+                    continue
 
             statement = periods.setdefault(
                 end,

@@ -27,7 +27,9 @@ def build_ttm_income_statements(
     for index in range(len(ordered) - 3):
         window = ordered[index:index + 4]
 
-        # Verify reporting-period continuity.
+        # Revenue dates anchor the reporting window. Other facts may be absent.
+        if any("revenue" not in statement["metrics"] for statement in window):
+            continue
         continuous = True
 
         for newer, older in zip(window, window[1:]):
@@ -45,7 +47,13 @@ def build_ttm_income_statements(
 
         metrics = {}
 
-        for metric in MONETARY_METRICS:
+        monetary_metrics = MONETARY_METRICS
+        if all("interest_expense" in statement["metrics"] for statement in window):
+            monetary_metrics = (*monetary_metrics, "interest_expense")
+
+        for metric in monetary_metrics:
+            if any(metric not in statement["metrics"] for statement in window):
+                continue
             observations = [
                 statement["metrics"][metric]
                 for statement in window
@@ -70,6 +78,8 @@ def build_ttm_income_statements(
             "basic_weighted_average_shares",
             "diluted_weighted_average_shares",
         ):
+            if any(share_metric not in statement["metrics"] for statement in window):
+                continue
             weighted_total = Decimal("0")
             total_days = 0
             sources = []
@@ -95,16 +105,19 @@ def build_ttm_income_statements(
             }
 
         # Recalculate TTM EPS from TTM net income and shares.
-        net_income = metrics["net_income"]["value"]
+        net_income = metrics.get("net_income", {}).get("value")
 
         for eps_metric, share_metric in (
             ("basic_eps", "basic_weighted_average_shares"),
             ("diluted_eps", "diluted_weighted_average_shares"),
         ):
-            denominator = metrics[share_metric]["value"]
-
+            if net_income is None or share_metric not in metrics:
+                continue
             if eps_metric == "diluted_eps" and net_income < 0:
-                denominator = metrics["basic_weighted_average_shares"]["value"]
+                share_metric = "basic_weighted_average_shares"
+                if share_metric not in metrics:
+                    continue
+            denominator = metrics[share_metric]["value"]
 
             metrics[eps_metric] = {
                 "value": reconstruct_quarterly_eps(net_income, denominator),
