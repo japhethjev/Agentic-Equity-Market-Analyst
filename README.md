@@ -416,7 +416,9 @@ python -m streamlit run streamlit_app.py
 
 Choose **U.S. company valuation** for the four-agent research workflow, DCF
 review, and themed PDF export. Choose **NVIDIA DCF and Excel** for the
-separate NVIDIA model and its formula-backed workbook. On Streamlit
+separate NVIDIA model and its formula-backed workbook. Both workflows show
+six months of available price history and dotted DCF paths when scenario
+targets and a compatible price series are available. On Streamlit
 Community Cloud, select `streamlit_app.py` and Python 3.12, then set
 `SEC_USER_AGENT` as a top-level secret. Live results depend on the host's
 outbound access to the providers.

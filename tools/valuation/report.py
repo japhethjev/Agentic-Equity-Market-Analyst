@@ -6,9 +6,10 @@ from xml.sax.saxutils import escape, quoteattr
 from reportlab.graphics.shapes import Drawing, Line, Rect, String
 from reportlab.lib import colors
 from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from tools.valuation.dcf import EQUITY_RISK_PREMIUM, NORMALIZED_BETA
+from tools.valuation_pdf import BOLD, plot_price
 
 
 AUTHOR = "Agentic Equity Market Analyst"
@@ -91,9 +92,9 @@ def draw_cover(canvas, doc, market, base):
     canvas.setFont("Helvetica-Bold", 12)
     canvas.drawString(54, height - 91, "NASDAQ  /  NVDA")
     canvas.setFillColor(colors.white)
-    canvas.setFont("Helvetica-Bold", 47)
+    canvas.setFont(BOLD, 47)
     canvas.drawString(54, height - 267, "NVIDIA")
-    canvas.setFont("Helvetica-Bold", 38)
+    canvas.setFont(BOLD, 38)
     canvas.drawString(54, height - 315, "Equity Valuation")
     canvas.setFont("Helvetica", 14)
     canvas.setFillColor(colors.HexColor("#C0D8E8"))
@@ -116,8 +117,9 @@ def draw_cover(canvas, doc, market, base):
     canvas.setFont("Helvetica", 11)
     canvas.drawString(56, 127, "Prepared by")
     canvas.setFillColor(colors.white)
-    canvas.setFont("Helvetica-Bold", 16)
+    canvas.setFont(BOLD, 16)
     canvas.drawString(56, 101, AUTHOR)
+    canvas.drawRightString(width - 54, 101, f"{market['close_date']:%d %B %Y}")
 
 
 
@@ -207,7 +209,18 @@ def write_report(path, company, market, model):
         f"the ${price:,.2f} reference close. The scenario range reflects different operating "
         "and risk assumptions. No probability weights are assigned."
     )
-    story.append(scenario_chart(document.width, results, price))
+    if len(market.get("price_history", [])) >= 2:
+        paths = [(name, result["per_share"], SCENARIO_COLORS[name]) for name, result in results.items()]
+        story.append(KeepTogether([
+            Paragraph("Six-month price history and DCF scenarios", styles["Heading2"]),
+            plot_price(market["price_history"], document.width - 12, TEAL, paths),
+            Paragraph(
+                "Historical prices are adjusted closes in USD. Dotted paths connect the last observed "
+                "price to the scenario values without assigning a forecast date.", styles["BodyText"],
+            ),
+        ]))
+    else:
+        story.append(scenario_chart(document.width, results, price))
     table(
         ("Per diluted share", *results),
         [

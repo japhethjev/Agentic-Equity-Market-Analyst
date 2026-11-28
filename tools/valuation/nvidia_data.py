@@ -242,8 +242,15 @@ def load_market(as_of):
     rate_date, rate = max(valid)
     if (close_date - date.fromisoformat(rate_date)).days > 7:
         raise ValueError(f"Latest eligible Treasury yield is stale ({rate_date}).")
+    history_start = (pd.Timestamp(close_date) - pd.DateOffset(months=6)).date()
+    price_history = [
+        (trading_day.date().isoformat(), float(value))
+        for trading_day, value in nvda.items()
+        if history_start <= trading_day.date() <= close_date
+    ]
     return {
         "price": round(float(quote.iloc[-1]["Close"]), 2), "close_date": close_date,
+        "price_history": price_history,
         "beta": float(returns["NVDA"].cov(returns["SPY"]) / variance), "beta_observations": len(returns),
         "treasury_date": rate_date, "treasury": rate / 100,
         "sources": {"NVDA close and adjusted history": "https://finance.yahoo.com/quote/NVDA/history/",

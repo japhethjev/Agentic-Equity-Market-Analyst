@@ -48,9 +48,9 @@ def test_failed_workbook_never_publishes_partial_report(monkeypatch, tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
-def test_report_audit_reconciles_scenarios_and_quantifies_operating_stress(tmp_path):
+def test_report_audit_reconciles_scenarios_and_quantifies_operating_stress(tmp_path, monkeypatch):
     from tools.valuation.dcf import value_company
-    from tools.valuation.report import reconcile_scenario, write_report
+    from tools.valuation.report import plot_price, reconcile_scenario, write_report
     from tools.valuation.workbook import write_workbook
 
     close = date(2026, 11, 25)
@@ -71,6 +71,7 @@ def test_report_audit_reconciles_scenarios_and_quantifies_operating_stress(tmp_p
     market = {
         "price": 150, "close_date": close, "treasury": .04, "treasury_date": "2026-11-24",
         "beta": 1.6, "beta_observations": 104, "sources": {},
+        "price_history": [("2026-05-26", 132), ("2026-11-24", 149), ("2026-11-25", 150)],
     }
     model = value_company(company, market)
     base = model["results"]["Base"]
@@ -84,7 +85,19 @@ def test_report_audit_reconciles_scenarios_and_quantifies_operating_stress(tmp_p
     assert stresses[-1]["delta_per_share"] == pytest.approx(-10 / company["shares"])
     pdf = tmp_path / "report.pdf"
     workbook = tmp_path / "model.xlsx"
+    chart_calls = []
+
+    def track_price_chart(series, width, accent, scenarios):
+        chart = plot_price(series, width, accent, scenarios)
+        chart_calls.append((series, scenarios, chart))
+        return chart
+
+    monkeypatch.setattr("tools.valuation.report.plot_price", track_price_chart)
     write_report(pdf, company, market, model)
+    history_points, chart_targets, chart = chart_calls[0]
+    assert history_points[-1] == ("2026-11-25", 150)
+    assert [name for name, _, _ in chart_targets] == ["Bear", "Base", "Bull"]
+    assert len([item for item in chart.contents if getattr(item, "strokeDashArray", None)]) == 3
     write_workbook(workbook, company, market, model)
     assert pdf.read_bytes().startswith(b"%PDF")
     assert workbook.read_bytes().startswith(b"PK")
