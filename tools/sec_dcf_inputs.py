@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from tools.financial_analysis.statement_ratios import finite_decimal
 from tools.financial_statements.balance_sheet import select_balance_sheet_observations
+from tools.sec_cash_flow_basis import raw_sec_cash_flow_estimate
 
 
 def accessions(*records):
@@ -171,8 +172,14 @@ def build_dcf_starting_inputs(statements):
     """Return available SEC-derived inputs and their filing evidence."""
     balances = statements.get("balance_sheets", [])
     balance = max(balances, key=lambda item: item["period_end"], default={})
+    matched = cash_flow_estimate(statements)
+    filed = raw_sec_cash_flow_estimate(statements)
+    cash_flow = max(
+        (candidate for candidate in (matched, filed) if candidate is not None),
+        key=lambda candidate: candidate[1]["period_end"], default=None,
+    )
     derived = {
-        "base_fcff": cash_flow_estimate(statements),
+        "base_fcff": cash_flow,
         "net_debt": net_debt_estimate(balance),
         "shares_outstanding": shares_estimate(statements),
     }

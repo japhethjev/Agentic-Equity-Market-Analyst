@@ -110,3 +110,42 @@ def test_empty_filings_identify_specific_missing_dcf_inputs():
     assert result["status"] == "invalid_assumptions"
     for field in ("base fcff", "net debt", "shares outstanding"):
         assert field in result["reason"]
+
+
+def test_direct_sec_cash_flow_pairs_survive_capex_tag_change_and_missing_quarters():
+    def filing(start, end, filed, value, form, accession):
+        return {"start": start, "end": end, "filed": filed, "val": value, "form": form, "accn": accession}
+
+    def observations(annual, ytd, earlier_ytd):
+        return [
+            filing("2025-07-01", "2026-06-30", "2026-07-29", annual, "10-K", "fy"),
+            filing("2026-07-01", "2026-09-30", "2026-10-28", ytd, "10-Q", "now"),
+            filing("2025-07-01", "2025-09-30", "2026-10-28", earlier_ytd, "10-Q", "now"),
+        ]
+
+    filings = {
+        "NetCashProvidedByUsedInOperatingActivities": {"units": {"USD": observations(100, 40, 20)}},
+        "PaymentsToAcquireProductiveAssets": {"units": {"USD": observations(30, 15, 8)}},
+        "PaymentsToAcquirePropertyPlantAndEquipment": {"units": {"USD": [
+            filing("2024-07-01", "2025-06-30", "2025-07-29", 20, "10-K", "old"),
+        ]}},
+    }
+    result = draft_dcf({"company_facts": {"facts": {"us-gaap": filings}}}, None)
+    assert Decimal(result["assumptions"]["base_fcff"]) == 83
+    provenance = result["provenance"]["base_fcff"]
+    assert provenance["period_end"] == "2026-09-30"
+    assert provenance["accessions"] == ["fy", "now"]
+    assert "plus current YTD less prior YTD" in provenance["explanation"]
+
+
+def test_direct_sec_cash_flow_requires_period_match():
+    def concept(start):
+        return {"units": {"USD": [
+            {"start": start, "end": "2026-06-30", "filed": "2026-07-29",
+             "val": 100, "form": "10-K", "accn": "annual"},
+        ]}}
+    facts = {
+        "NetCashProvidedByUsedInOperatingActivities": concept("2025-07-01"),
+        "PaymentsToAcquirePropertyPlantAndEquipment": concept("2025-07-02"),
+    }
+    assert draft_dcf({"company_facts": {"facts": {"us-gaap": facts}}}, None)["assumptions"]["base_fcff"] is None
