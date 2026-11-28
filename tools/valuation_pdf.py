@@ -19,6 +19,7 @@ from reportlab.platypus import (
 
 from tools.company_valuation import dcf_sensitivity
 from tools.financial_analysis.statement_ratios import finite_decimal
+from tools.financial_report_tables import forecast_tables
 from tools.macro_sources import is_https_url
 
 
@@ -191,7 +192,7 @@ def render_pdf(draft, destination):
     def table(headers, rows, weights, numeric=(), heatmap=False):
         if not rows:
             return
-        data = [[Paragraph(escape(str(value)), styles["header"]) for value in headers]]
+        data = [[Paragraph(escape(str(value)).replace("\n", "<br/>"), styles["header"]) for value in headers]]
         for row in rows:
             data.append([
                 Paragraph(escape(str(value)), styles["numeric" if index in numeric else "cell"])
@@ -392,22 +393,34 @@ def render_pdf(draft, destination):
         paragraph("The supplied snapshot contains summary statistics.", "small")
 
     heading("Financial fundamentals and ratios")
-    fundamental_rows = [
-        (label(group), entry["period_end"], label(metric), number(value))
-        for group, entry in report["fundamentals"].items() for metric, value in entry["metrics"].items()
-    ]
-    table(("Statement", "Period end", "Metric · USD unless per share or shares", "Value"),
-          fundamental_rows, (1.15, .85, 2.4, 1.25), numeric=(3,))
-    ratios = [
-        (label(group), entry["period_end"], label(metric),
-         number(record["value"], "%" if record["unit"] == "percent" else "x" if record["unit"] == "times" else ""),
-         label(record.get("status") or "unavailable"))
-        for group, entry in report["financial_ratios"].items()
-        for metric, record in entry["metrics"].items()
-    ]
-    table(("Analysis", "Period end", "Ratio", "Value", "Status"), ratios, (1.1, .95, 1.9, .75, 1.15), numeric=(3,))
-    if not fundamental_rows and not ratios:
-        paragraph("Financial fundamentals and ratios were unavailable.")
+    historical_tables = report.get("financial_tables")
+    if historical_tables:
+        for item in historical_tables:
+            paragraph(item["title"], "subheading")
+            headers = [
+                header.replace(" ", "\n", 1) if header.startswith(("TTM ", "Latest ")) else header
+                for header in item["headers"]
+            ]
+            table(headers, item["rows"], (2.2, *(1.15 for _ in headers[1:])),
+                  numeric=tuple(range(1, len(headers))))
+        paragraph("FY columns use the year in which the fiscal period ended. TTM denotes the trailing 12 months.", "small")
+    else:
+        fundamental_rows = [
+            (label(group), entry["period_end"], label(metric), number(value))
+            for group, entry in report["fundamentals"].items() for metric, value in entry["metrics"].items()
+        ]
+        table(("Statement", "Period end", "Metric · USD unless per share or shares", "Value"),
+              fundamental_rows, (1.15, .85, 2.4, 1.25), numeric=(3,))
+        ratios = [
+            (label(group), entry["period_end"], label(metric),
+             number(record["value"], "%" if record["unit"] == "percent" else "x" if record["unit"] == "times" else ""),
+             label(record.get("status") or "unavailable"))
+            for group, entry in report["financial_ratios"].items()
+            for metric, record in entry["metrics"].items()
+        ]
+        table(("Analysis", "Period end", "Ratio", "Value", "Status"), ratios, (1.1, .95, 1.9, .75, 1.15), numeric=(3,))
+        if not fundamental_rows and not ratios:
+            paragraph("Financial fundamentals and ratios were unavailable.")
 
     references = {}
     evidence = {}
@@ -471,25 +484,18 @@ def render_pdf(draft, destination):
     valuation_impacts("competitor")
 
     if dcf.get("scenarios") and dcf.get("inputs"):
-        aligned = [item for item in dcf["scenarios"] if item.get("forecast")]
-        if aligned:
-            heading("Free cash flow forecast")
-            table(("Year", *(str(item["name"]).capitalize() + " · USD" for item in aligned)), [
-                (year + 1, *(number(item["forecast"][year]["fcff_usd"], prefix="$") for item in aligned))
-                for year in range(dcf["forecast_years"])
-            ], (.7, *(1.4 for _ in aligned)), numeric=tuple(range(1, len(aligned) + 1)))
-
+        for item in forecast_tables(dcf):
+            heading(item["title"])
+            headers = item["headers"]
+            table(headers, item["rows"], (2.2, *(1.15 for _ in headers[1:])),
+                  numeric=tuple(range(1, len(headers))))
         heading("DCF calculation audit")
         scenario = next(
             (item for item in dcf["scenarios"] if str(item["name"]).casefold() == "base"),
             dcf["scenarios"][0],
         )
         paragraph(f"{scenario['name']} scenario. Cash flow is discounted at each year end.")
-        if forecast := scenario.get("forecast"):
-            table(("Year", "Unlevered FCFF · USD", "Discount factor", "PV of FCFF · USD"), [
-                (row["year"], number(row["fcff_usd"]), f"{finite_decimal(row['discount_factor']):.4f}", number(row["pv_usd"]))
-                for row in forecast
-            ], (.6, 1.5, .9, 1.55), numeric=(1, 2, 3))
+        if scenario.get("forecast"):
             paragraph("Enterprise to equity bridge", "subheading")
             table(("Component", "Value"), [
                 ("Present value of forecast FCFF", number(scenario["explicit_pv_usd"], prefix="$")),

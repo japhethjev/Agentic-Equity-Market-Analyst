@@ -3,6 +3,7 @@
 from decimal import Decimal, DecimalException
 
 from tools.financial_analysis.statement_ratios import finite_decimal
+from tools.financial_report_tables import build_financial_tables
 
 
 DCF_GAP = "DCF requires reviewed, valid scenario assumptions."
@@ -247,6 +248,7 @@ def build_report(context, outputs):
             "market_quote": market.get("market_quote", {}),
         },
         "fundamentals": fundamentals(statements),
+        "financial_tables": build_financial_tables(statements, analysis),
         "financial_ratios": ratios,
         "financial_validation": {
             "statements": statements.get("validation", {}).get("status"),

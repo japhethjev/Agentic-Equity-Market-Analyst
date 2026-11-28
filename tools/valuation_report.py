@@ -3,6 +3,7 @@
 import re
 from decimal import Decimal
 
+from tools.financial_report_tables import forecast_tables
 from tools.macro_sources import is_https_url
 
 
@@ -136,22 +137,39 @@ def render_report(report):
         lines.append("Market performance data is unavailable.")
 
     lines += ["", "## Financial position and valuation multiples", ""]
-    for name, snapshot in report["fundamentals"].items():
-        values = ", ".join(
-            f"{safe_text(metric.replace('_', ' '))} {Decimal(value):,.2f}"
-            for metric, value in snapshot["metrics"].items()
-        )
-        if values:
-            lines.append(f"- **{safe_text(name.replace('_', ' ').upper())}**, {safe_text(snapshot['period_end'])}. {values}.")
-    for name, snapshot in report["financial_ratios"].items():
-        metrics = [
-            f"{safe_text(metric.replace('_', ' '))} {Decimal(record['value']):,.2f}"
-            f"{'%' if record['unit'] == 'percent' else 'x' if record['unit'] == 'times' else ''}"
-            for metric, record in snapshot["metrics"].items()
-            if record["status"] == "available" and record["value"] is not None
-        ]
-        if metrics:
-            lines.append(f"- **{name.capitalize()}**, {safe_text(snapshot['period_end'])}. {', '.join(metrics)}.")
+    def append_table(item):
+        headers = item["headers"]
+        lines.extend((
+            "", f"### {safe_text(item['title'])}", "",
+            "| " + " | ".join(map(safe_text, headers)) + " |",
+            "| --- " + " | ---: " * (len(headers) - 1) + "|",
+        ))
+        lines.extend("| " + " | ".join(map(safe_text, row)) + " |" for row in item["rows"])
+
+    if historical_tables := report.get("financial_tables"):
+        for item in historical_tables:
+            append_table(item)
+        lines.extend(["", "FY columns use the fiscal period-end year. TTM means trailing 12 months."])
+    else:
+        for name, snapshot in report["fundamentals"].items():
+            values = ", ".join(
+                f"{safe_text(metric.replace('_', ' '))} {Decimal(value):,.2f}"
+                for metric, value in snapshot["metrics"].items()
+            )
+            if values:
+                lines.append(f"- **{safe_text(name.replace('_', ' ').upper())}**, {safe_text(snapshot['period_end'])}. {values}.")
+        for name, snapshot in report["financial_ratios"].items():
+            metrics = [
+                f"{safe_text(metric.replace('_', ' '))} {Decimal(record['value']):,.2f}"
+                f"{'%' if record['unit'] == 'percent' else 'x' if record['unit'] == 'times' else ''}"
+                for metric, record in snapshot["metrics"].items()
+                if record["status"] == "available" and record["value"] is not None
+            ]
+            if metrics:
+                lines.append(f"- **{name.capitalize()}**, {safe_text(snapshot['period_end'])}. {', '.join(metrics)}.")
+
+    for item in forecast_tables(dcf):
+        append_table(item)
 
     lines += ["", "## Macro environment catalysts", ""]
     sources = {}
