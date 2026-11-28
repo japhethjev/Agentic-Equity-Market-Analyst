@@ -20,15 +20,22 @@ def equity_dcf(assumptions):
     values = {name: finite_decimal(assumptions.get(name)) for name in required}
     years = assumptions.get("forecast_years", 5)
     raw_scenarios = assumptions.get("scenarios")
-    if (
-        any(value is None for value in values.values())
-        or values["base_fcff"] <= 0 or values["shares_outstanding"] <= 0
-        or values["terminal_growth"] <= -1
-        or type(years) is not int or not 1 <= years <= 20
-        or not isinstance(raw_scenarios, dict) or not raw_scenarios
-    ):
-        return {"status": "invalid_assumptions", "scenarios": [],
-                "reason": "Supply positive normalized FCFF and shares, net debt, terminal growth, and named scenarios."}
+    problems = []
+    missing = [name.replace("_", " ") for name, value in values.items() if value is None]
+    if missing:
+        problems.append("Unavailable or invalid inputs: " + ", ".join(missing) + ".")
+    if values["base_fcff"] is not None and values["base_fcff"] <= 0:
+        problems.append("Reported starting cash flow is non-positive. The growth model needs a turn-around forecast.")
+    if values["shares_outstanding"] is not None and values["shares_outstanding"] <= 0:
+        problems.append("Shares outstanding must be positive.")
+    if values["terminal_growth"] is not None and values["terminal_growth"] <= -1:
+        problems.append("Terminal growth must exceed −100%.")
+    if type(years) is not int or not 1 <= years <= 20:
+        problems.append("Forecast years must be between 1 and 20.")
+    if not isinstance(raw_scenarios, dict) or not raw_scenarios:
+        problems.append("At least one forecast scenario is required.")
+    if problems:
+        return {"status": "invalid_assumptions", "scenarios": [], "reason": " ".join(problems)}
 
     reference = finite_decimal(assumptions.get("reference_price"))
     if reference is not None and reference <= 0:

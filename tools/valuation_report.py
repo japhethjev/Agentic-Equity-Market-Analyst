@@ -94,7 +94,7 @@ def render_report(report):
     else:
         review = report.get("dcf_review")
         if review:
-            lines.append("DCF estimates require complete, valid assumptions.")
+            lines.append(safe_text(dcf.get("reason") or "DCF estimates require complete, valid assumptions."))
             assumptions = review["assumptions"]
             if review.get("validation_error"):
                 lines.append(safe_text(review["validation_error"]))

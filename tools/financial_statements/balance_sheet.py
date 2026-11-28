@@ -20,6 +20,13 @@ BALANCE_SHEET_CONCEPTS = {
 }
 
 
+DEBT_ALTERNATIVES = {
+    "long_term_debt": ("LongTermDebtAndFinanceLeaseObligations", "LongTermDebtAndCapitalLeaseObligations"),
+    "current_portion_long_term_debt": ("LongTermDebtAndFinanceLeaseObligationsCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent"),
+    "noncurrent_long_term_debt": ("LongTermDebtAndFinanceLeaseObligationsNoncurrent", "LongTermDebtAndCapitalLeaseObligationsNoncurrent"),
+}
+
+
 def select_balance_sheet_observations(
     observations: list[dict],
     limit: int = 12,
@@ -85,22 +92,14 @@ def extract_balance_sheet(
 
     for metric_name, concept in BALANCE_SHEET_CONCEPTS.items():
         unit = "shares" if metric_name == "common_shares_outstanding" else "USD"
-        concept_data = facts.get(concept)
-
-        if not concept_data:
-            result[metric_name] = {
-                "status": "unavailable",
-                "concept": concept,
-                "observations": [],
-            }
-            continue
-
-        observations = concept_data.get("units", {}).get(unit, [])
-
-        selected = select_balance_sheet_observations(
-            observations,
-            limit=periods,
-        )
+        selected = []
+        primary = concept
+        for candidate in (primary, *DEBT_ALTERNATIVES.get(metric_name, ())):
+            observations = facts.get(candidate, {}).get("units", {}).get(unit, [])
+            selected = select_balance_sheet_observations(observations, limit=periods)
+            if selected:
+                concept = candidate
+                break
 
         result[metric_name] = {
             "status": "available" if selected else "unavailable",

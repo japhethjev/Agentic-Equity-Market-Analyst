@@ -257,8 +257,10 @@ It deducts net debt from enterprise value and floors modeled equity at zero.
 It reports the share of enterprise value attributable to the terminal value.
 Set the growth and discount assumptions using your research judgement. The
 report maps macro and competitor evidence to assumptions to review and leaves
-the DCF unavailable when required assumptions are missing. It does not use SEC
-operating cash flow minus capex as a substitute for unlevered FCFF.
+the DCF unavailable when required inputs are missing. When interest data
+are incomplete, the report can use SEC operating cash flow minus capex as a
+provisional starting proxy and explicitly discloses that it remains after
+financing interest.
 
 ### Relative valuation and price target
 

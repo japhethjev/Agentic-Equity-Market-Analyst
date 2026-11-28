@@ -354,7 +354,7 @@ def render_pdf(draft, destination):
             "small",
         )
     else:
-        paragraph("DCF estimates require complete, valid assumptions.")
+        paragraph(dcf.get("reason") or "DCF estimates require complete, valid assumptions.")
         if review.get("validation_error"):
             paragraph(review["validation_error"], "small")
 

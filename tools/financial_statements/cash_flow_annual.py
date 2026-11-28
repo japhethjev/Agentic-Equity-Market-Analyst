@@ -16,9 +16,6 @@ def normalize_annual_cash_flow(extracted: dict) -> list[dict]:
             if obs.get("form") not in ("10-K", "10-K/A"):
                 continue
 
-            if obs.get("fp") != "FY":
-                continue
-
             start = obs.get("start")
             end = obs.get("end")
             raw_value = obs.get("val")

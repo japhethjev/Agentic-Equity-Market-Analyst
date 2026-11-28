@@ -19,7 +19,7 @@ def draft_dcf(statements, supplied, *, starting_inputs=None):
         "forecast_years": 5, "terminal_growth": "0.02", "reference_price": None,
     }
     notes = {
-        "base_fcff": {"source": "required", "explanation": "The filings did not provide aligned cash flow, capex, interest and tax facts for an FCFF estimate."},
+        "base_fcff": {"source": "required", "explanation": "The filings did not provide aligned operating cash flow and cash capex facts for a starting estimate."},
         "net_debt": {"source": "required", "explanation": "The latest SEC balance sheet did not provide enough debt and cash facts for a net debt estimate."},
         "shares_outstanding": {"source": "required", "explanation": "No usable SEC common share count was available."},
         "forecast_years": {"source": "illustrative", "explanation": "Five years to review the explicit forecast before the terminal period."},
@@ -114,12 +114,14 @@ def update_provisional_dcf(report):
             "explanation": "Latest available market close in USD.",
         }
     if "dcf" in report.get("evidence_check", {}).get("blocked_methods", []):
-        report["dcf"] = {"status": "blocked_by_evidence", "scenarios": []}
+        report["dcf"] = {"status": "blocked_by_evidence", "scenarios": [],
+                         "reason": "Resolve the issuer or share-class issue shown under Evidence reconciliation."}
         return
     calculated = equity_dcf(assumptions)
     report["dcf"] = (
         {**calculated, "status": "provisional"} if calculated["status"] == "available"
         else {"status": "awaiting_review", "scenarios": [],
+              "reason": calculated.get("reason", "Review the forecast growth and discount rates."),
               "reference_price_usd": assumptions.get("reference_price")}
     )
 
