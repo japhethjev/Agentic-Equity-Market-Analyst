@@ -380,31 +380,6 @@ to equity bridge, and a WACC and terminal-growth sensitivity table. The source
 section shows SEC accessions and trailing-12-month input dates when available,
 alongside coverage gaps and linked research references.
 
-## Live NVIDIA valuation
-
-The valuation agent retrieves SEC filings and the latest eligible NVIDIA Q3
-earnings exhibit, Yahoo Finance price history, and the FRED 10-year Treasury
-yield. It calculates bear, base and bull DCFs, a reverse DCF, and sensitivity
-checks, then writes a PDF report and a formula-backed Excel workbook.
-
-Install the Python dependencies and set `SEC_USER_AGENT` to your organization
-or application name and monitored contact email. The workflow needs HTTPS
-access to `data.sec.gov`, `www.sec.gov`, Yahoo Finance, and
-`fred.stlouisfed.org`.
-
-```bash
-python -m pip install -r requirements.txt
-python -m agents.nvidia_valuation_agent NVDA --as-of 2026-11-25
-```
-
-Omit `--as-of` to use the latest close through the previous New York calendar
-day. Use `--output-dir` to choose where completed runs are saved. The current
-forecast policy supports NVIDIA's Q3-to-Q4 valuation window. The workflow
-fails if a newer reporting period is available or the exhibit format has
-changed. Forecast and risk assumptions live in `tools/valuation/dcf.py` and
-can also be edited in each scenario sheet of the generated workbook. Rerun
-the agent to recompute the report-time reverse DCF.
-
 ## Run the web app
 
 Install the requirements, configure the SEC contact, then launch Streamlit:
@@ -414,11 +389,9 @@ python -m pip install -r requirements.txt
 python -m streamlit run streamlit_app.py
 ```
 
-Choose **U.S. company valuation** for the four-agent research workflow, DCF
-review, and themed PDF export. Choose **NVIDIA DCF and Excel** for the
-separate NVIDIA model and its formula-backed workbook. Both workflows show
-six months of available price history and dotted DCF paths when scenario
-targets and a compatible price series are available. On Streamlit
-Community Cloud, select `streamlit_app.py` and Python 3.12, then set
-`SEC_USER_AGENT` as a top-level secret. Live results depend on the host's
-outbound access to the providers.
+Enter a U.S. ticker to run the four-agent research workflow, review DCF
+assumptions, and export a themed PDF. The PDF includes six months of
+available price history and dotted scenario paths when compatible inputs are
+available. On Streamlit Community Cloud, choose `streamlit_app.py` and Python
+3.12, then set `SEC_USER_AGENT` as a top-level secret. Live results depend on
+the host's outbound access and data coverage for the issuer.

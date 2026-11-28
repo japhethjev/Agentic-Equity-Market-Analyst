@@ -9,6 +9,4 @@ pytest
 requests
 curl_cffi
 reportlab>=4.2,<5
-lxml
-xlsxwriter
 streamlit>=1.42,<2
