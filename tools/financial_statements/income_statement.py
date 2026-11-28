@@ -49,6 +49,7 @@ INCOME_STATEMENT_CONCEPTS = {
     "interest_expense": [
         "InterestExpense",
         "InterestAndDebtExpense",
+        "InterestExpenseDebt",
     ],
 }
 

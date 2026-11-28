@@ -460,6 +460,17 @@ def render_pdf(draft, destination):
             for rate, row in zip(rates, values)
         ], (1.8, 1, 1, 1), numeric=(1, 2, 3), heatmap=values)
 
+    if review.get("provenance"):
+        heading("DCF assumption sources")
+        rows = []
+        for name, note in review["provenance"].items():
+            if name not in {"base_fcff", "net_debt", "shares_outstanding", "scenarios", "terminal_growth"}:
+                continue
+            identifiers = ", ".join(note.get("accessions", []))
+            detail = note["explanation"] + (f" SEC accessions {identifiers}." if identifiers else "")
+            rows.append((label(name), note.get("period_end") or "—", detail))
+        table(("Assumption", "Period end", "Basis and filing sources"), rows, (1.1, .8, 3.7))
+
     heading("Coverage and sources")
     table(("Research branch", "Status", "Mode"), [
         (label(name), label(entry["status"]) + (f" · {label(entry['error_kind'])}" if entry.get("error_kind") else ""),

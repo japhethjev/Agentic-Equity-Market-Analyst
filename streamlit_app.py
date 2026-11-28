@@ -115,9 +115,13 @@ def company_page():
         with st.expander("Review DCF assumptions"):
             assumptions = review["assumptions"]
             with st.form("review_dcf"):
+                st.caption("SEC-derived inputs are prefilled when available. Edit only the figures you want to adjust.")
                 for name, note in review["provenance"].items():
-                    st.caption(f"{name.replace('_', ' ').capitalize()} · {note['explanation']}")
-                fcff = st.text_input("Normalized unlevered free cash flow (USD)", str(assumptions["base_fcff"] or ""))
+                    period = f" · {note['period_end']}" if note.get("period_end") else ""
+                    st.caption(f"{name.replace('_', ' ').capitalize()}{period} · {note['explanation']}")
+                    if note.get("accessions"):
+                        st.caption("SEC accessions " + ", ".join(note["accessions"]))
+                fcff = st.text_input("Starting unlevered free cash flow (USD)", "" if assumptions["base_fcff"] is None else str(assumptions["base_fcff"]))
                 debt = st.text_input("Net debt (USD)", "" if assumptions["net_debt"] is None else str(assumptions["net_debt"]))
                 shares = st.text_input("Shares outstanding", str(assumptions["shares_outstanding"] or ""))
                 growth = st.text_input("Terminal growth (decimal)", str(assumptions["terminal_growth"]))

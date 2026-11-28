@@ -59,6 +59,10 @@ def calculate_cash_flow_ttm(
             "status": "available",
             "ttm": ttm,
             "reporting_date": reporting_date,
+            "source_accessions": list(dict.fromkeys(
+                accession for item in quarters
+                for accession in item.get("source_accessions", [])
+            )),
             "quarters_used": [
                 item["end"] for item in quarters
             ],

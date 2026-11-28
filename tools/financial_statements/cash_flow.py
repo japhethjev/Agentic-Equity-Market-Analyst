@@ -6,6 +6,7 @@ from tools.financial_statements.cash_flow_reconstruction import (
 
 
 CASH_FLOW_CONCEPTS = {
+    "cash_interest_paid": "InterestPaidNet",
     "operating_cash_flow": "NetCashProvidedByUsedInOperatingActivities",
     "capital_expenditure": "PaymentsToAcquirePropertyPlantAndEquipment",
     "investing_cash_flow": "NetCashProvidedByUsedInInvestingActivities",
@@ -30,8 +31,10 @@ def extract_cash_flow(
     result = {}
 
     for metric_name, concept in CASH_FLOW_CONCEPTS.items():
-        concept_data = facts.get(concept, {})
-        observations = concept_data.get("units", {}).get("USD", [])
+        observations = facts.get(concept, {}).get("units", {}).get("USD", [])
+        if not observations and metric_name in {"cash_interest_paid", "capital_expenditure"}:
+            concept = "InterestPaid" if metric_name == "cash_interest_paid" else "PaymentsToAcquireProductiveAssets"
+            observations = facts.get(concept, {}).get("units", {}).get("USD", [])
 
         reconstructed = reconstruct_quarterly_cash_flows(observations)
 

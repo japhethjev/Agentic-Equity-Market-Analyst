@@ -219,8 +219,12 @@ can prefill reported shares outstanding and the latest available USD market
 close. An explicitly supplied USD reference price can be used if the quote is
 unavailable. When comparable TTM revenue is available, it anchors
 suggested cash-flow growth rates. Discount rates and terminal growth are
-illustrative. Normalized unlevered cash flow and comprehensive net debt
-require input.
+illustrative. The financial workflow also prefills a historical FCFF proxy and disclosed net
+debt when matching SEC data are available. It calculates FCFF from operating
+cash flow less capex plus interest after tax, and uses reported interest expense
+as a proxy when cash interest is unavailable. Net debt uses disclosed borrowings
+less cash and cash equivalents. These figures retain filing provenance and can
+be overridden during review. Missing source facts leave the relevant field open.
 
 Use `review_valuation` to edit or approve that exact research snapshot
 without running the agents again. Pass `approved=False` to save edits

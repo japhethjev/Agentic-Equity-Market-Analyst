@@ -8,30 +8,34 @@ from tools.company_valuation import DCF_GAP, equity_dcf, latest
 from tools.financial_analysis.statement_ratios import finite_decimal
 from tools.valuation_report import render_report
 from tools.relative_valuation import positive, update_price_target
+from tools.sec_dcf_inputs import cash_flow_estimate, net_debt_estimate, shares_estimate
 
 
 def draft_dcf(statements, valuation_prices, supplied):
     """Propose reviewable assumptions while leaving unsupported figures open."""
     balance = latest(statements.get("balance_sheets", []))
-    shares_record = balance.get("metrics", {}).get("common_shares_outstanding", {})
-    shares = finite_decimal(shares_record.get("value"))
     inputs = {
         "base_fcff": None, "net_debt": None,
-        "shares_outstanding": str(shares) if shares is not None and shares > 0 else None,
+        "shares_outstanding": None,
         "forecast_years": 5, "terminal_growth": "0.02", "reference_price": None,
     }
     notes = {
-        "base_fcff": {"source": "required", "explanation": "Supply normalized unlevered free cash flow. SEC operating cash flow includes items that require adjustments before it can be used as FCFF."},
-        "net_debt": {"source": "required", "explanation": "Supply interest-bearing debt less available cash and confirm the treatment of debt-like items. The statement feed does not establish comprehensive net debt."},
-        "shares_outstanding": {
-            "source": "financial_statements" if inputs["shares_outstanding"] else "required",
-            "period_end": balance.get("period_end"),
-            "accessions": shares_record.get("source_accessions", []),
-            "explanation": "Period-end common shares outstanding. Confirm the share count reflects the security and valuation date.",
-        },
+        "base_fcff": {"source": "required", "explanation": "The filings did not provide aligned cash flow, capex, interest and tax facts for an FCFF estimate."},
+        "net_debt": {"source": "required", "explanation": "The latest SEC balance sheet did not provide enough debt and cash facts for a net debt estimate."},
+        "shares_outstanding": {"source": "required", "explanation": "No usable SEC common share count was available."},
         "forecast_years": {"source": "illustrative", "explanation": "Five years to review the explicit forecast before the terminal period."},
         "terminal_growth": {"source": "illustrative", "explanation": "A 2% nominal USD perpetual growth assumption. Check it against the mature business and its long-run markets."},
     }
+
+    for name, derived in (
+        ("base_fcff", cash_flow_estimate(statements)),
+        ("net_debt", net_debt_estimate(balance)),
+        ("shares_outstanding", shares_estimate(statements)),
+    ):
+        if derived is not None:
+            value, note = derived
+            inputs[name] = str(value)
+            notes[name] = note
 
     dates = []
     for key, value in valuation_prices.items():
@@ -149,9 +153,10 @@ def review_valuation(draft_result, *, approved, edits=None):
         raise ValueError("An explicit boolean approval decision is required.")
     if edits is not None and not isinstance(edits, dict):
         raise ValueError("DCF edits must be a mapping.")
-    assumptions = merge_assumptions(draft["assumptions"], edits or {})
+    previous = draft["assumptions"]
+    assumptions = merge_assumptions(previous, edits or {})
     draft["assumptions"] = assumptions
-    for key in edits or {}:
+    for key in (key for key in edits or {} if assumptions.get(key) != previous.get(key)):
         draft["provenance"][key] = {
             "source": "reviewer_edit", "explanation": "Updated during DCF review.",
         }
