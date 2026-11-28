@@ -1,5 +1,6 @@
 """Render a sourced equity valuation report as a self-contained PDF."""
 
+from math import isclose
 from xml.sax.saxutils import escape, quoteattr
 
 from reportlab.graphics.shapes import Drawing, Line, Rect, String
@@ -120,6 +121,20 @@ def draw_cover(canvas, doc, market, base):
 
 
 
+def reconcile_scenario(result, shares):
+    """Check the forecast-to-enterprise and enterprise-to-per-share bridge."""
+    explicit_pv = sum(row["pv"] for row in result["forecast"])
+    ev = result["stub_pv"] + explicit_pv + result["terminal_pv"]
+    equity = ev + result["bridge"]
+    if not (
+        isclose(ev, result["ev"], rel_tol=1e-10, abs_tol=1e-9)
+        and isclose(equity / shares, result["per_share"], rel_tol=1e-10, abs_tol=1e-9)
+    ):
+        raise ValueError("DCF audit failed: the cash-flow and equity bridges do not reconcile.")
+    return explicit_pv, ev, equity
+
+
+
 def write_report(path, company, market, model):
     styles = getSampleStyleSheet()
     styles["Title"].textColor = NAVY
@@ -179,6 +194,7 @@ def write_report(path, company, market, model):
     scenario = model["scenarios"]["Base"]
     scenarios = model["scenarios"]
     results = model["results"]
+    reconciled = {name: reconcile_scenario(result, company["shares"]) for name, result in results.items()}
     current_fy = company["fiscal_year"]
     years = [fy(year) for year in range(current_fy + 1, current_fy + 7)]
     ltm = company["ltm"]
@@ -200,6 +216,12 @@ def write_report(path, company, market, model):
             ("Terminal PV / operating EV", *[f"{r['terminal_pv'] / r['ev']:.1%}" for r in results.values()]),
         ],
         highlights=(1,),
+    )
+    paragraph(
+        f"The market close implies {model['reverse_growth']:.1%} annual revenue growth in the first "
+        f"five forecast years under the base-case economics. The base case starts at "
+        f"{scenario.growth[0]:.1%} and declines to {scenario.growth[4]:.1%} in year five. "
+        "This comparison isolates the growth needed to match the market under the stated assumptions."
     )
     paragraph("Reported performance", "Heading1")
     paragraph(f"USD billions. Financial period ended {company['period_end']}. The LTM combines the previous "
@@ -359,6 +381,65 @@ def write_report(path, company, market, model):
     paragraph(
         "The companion workbook contains the reported history, editable forecasts, model formulas, "
         "and the reverse DCF result at the report-time inputs."
+    )
+
+    story.append(PageBreak())
+    paragraph("Calculation and assumption audit", "Heading1")
+    paragraph(
+        "All scenario values reconcile from discounted cash flow to enterprise value, then to equity "
+        "value per diluted share. Dollar totals are in USD billions unless specified."
+    )
+    table(
+        ("DCF bridge", *results),
+        [
+            ("PV of Q4 stub cash flow", *[f"{r['stub_pv']:,.2f}" for r in results.values()]),
+            ("PV of six forecast years", *[f"{item[0]:,.2f}" for item in reconciled.values()]),
+            ("PV of terminal operations", *[f"{r['terminal_pv']:,.2f}" for r in results.values()]),
+            ("Operating enterprise value", *[f"{item[1]:,.2f}" for item in reconciled.values()]),
+            ("Net equity bridge", *[f"{r['bridge']:+,.2f}" for r in results.values()]),
+            ("Equity value", *[f"{item[2]:,.2f}" for item in reconciled.values()]),
+            ("Diluted share proxy (billions)", *[f"{company['shares']:,.3f}" for _ in results]),
+            ("Implied share price", *[f"${r['per_share']:,.2f}" for r in results.values()]),
+        ],
+        highlights=(4, 6, 8),
+    )
+    paragraph("Operating sensitivity", "Heading2")
+    paragraph(
+        "Each row changes one input from the base case while holding the others fixed. Changes apply "
+        "to the explicit forecast and flow through terminal cash flow where the model uses final-year assumptions."
+    )
+    table(
+        ("Single-input stress", "Value / share", "Change / share"),
+        [(row["change"], f"${row['per_share']:,.2f}", f"{row['delta_per_share']:+,.2f}")
+         for row in model["operating_sensitivity"]],
+        first=260,
+    )
+    paragraph("What the estimates depend on", "Heading2")
+    paragraph(
+        f"The 10-year Treasury yield and observed weekly beta are sourced inputs. The "
+        f"{NORMALIZED_BETA:.1f} normalized beta and {EQUITY_RISK_PREMIUM:.1%} risk premium are model "
+        "assumptions. The discount rate uses an equity-dominated CAPM proxy. The terminal EBIT "
+        "multiple range is an assumed exit cross-check. The report has no independent peer valuation."
+    )
+    paragraph(
+        "Revisit the thesis when reported accelerator demand, gross margin, capital spending or cash "
+        "conversion diverge from the forecasts. Review the earnings exhibits for management guidance "
+        "and the filing for reported results before relying on the scenario range."
+    )
+
+    paragraph("Filing traceability", "Heading2")
+    if filings := company.get("filing_metadata"):
+        table(
+            ("Source role", "Form", "Filed", "Report date", "Accession"),
+            [(item["role"], item["form"], item["filed"], item["period"], item["accession"]) for item in filings],
+            first=108,
+        )
+    else:
+        paragraph("The supplied input snapshot contains no filing accession metadata.")
+    paragraph(
+        "Filing availability is selected by filing date. Intraday release timing is not verified. "
+        f"The Treasury observation is dated {market['treasury_date']} and the market comparison "
+        f"uses the {market['close_date']} completed close."
     )
 
     def footer(canvas, doc):

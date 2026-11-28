@@ -149,3 +149,8 @@ def write_workbook(path, company, market, model):
             summary.write(f"A{i}", multiple, editable)
             formula = f"=(Base!B28-Base!B26+A{i}*Base!G5/(1+Base!B19)^Base!G11+Base!B29)/Inputs!B3"
             summary.write_formula(f"B{i}", formula, money, val)
+        summary.write_row("A19", ["Operating stress at report-time inputs", "Value / share", "Change / share"], header)
+        for index, row in enumerate(model["operating_sensitivity"], 19):
+            summary.write(index, 0, row["change"])
+            summary.write_number(index, 1, row["per_share"], money)
+            summary.write_number(index, 2, row["delta_per_share"], money)

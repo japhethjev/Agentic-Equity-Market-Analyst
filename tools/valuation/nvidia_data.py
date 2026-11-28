@@ -203,10 +203,16 @@ def load_fundamentals(as_of):
     data["ltm"] = {key: previous_annual[key] + values[2] - values[3] for key, values in data["flows"].items()}
     january_end = date(data["fiscal_year"], 1, 31)
     data["year_end"] = january_end - timedelta(days=(january_end.weekday() + 1) % 7)
+    data["filing_metadata"] = [
+        {"role": role, "form": row["form"], "filed": row["filingDate"],
+         "period": row["reportDate"], "accession": row["accessionNumber"]}
+        for role, row in (("Earnings exhibits", earnings), ("Periodic filing", periodic), ("Annual baseline", annual))
+    ]
     data["sources"] = {
         "SEC filing index": index_url,
         "NVIDIA earnings exhibit": release,
         "NVIDIA CFO commentary": commentary,
+        "Periodic filing": f"{filing_directory(periodic)}/{periodic['primaryDocument']}",
         "Annual 10-K": f"{filing_directory(annual)}/{annual['primaryDocument']}",
     }
     if not (data["shares"] > 0 and data["period_end"] <= as_of < data["year_end"]):

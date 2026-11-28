@@ -46,3 +46,45 @@ def test_failed_workbook_never_publishes_partial_report(monkeypatch, tmp_path):
         module.publish_report(state)
 
     assert list(tmp_path.iterdir()) == []
+
+
+def test_report_audit_reconciles_scenarios_and_quantifies_operating_stress(tmp_path):
+    from tools.valuation.dcf import value_company
+    from tools.valuation.report import reconcile_scenario, write_report
+    from tools.valuation.workbook import write_workbook
+
+    close = date(2026, 11, 25)
+    flows = {key: (100, 75, 280, 210) for key in (
+        "revenue", "gross_profit", "ebit", "net_income", "cfo", "capex", "sbc",
+    )}
+    history = {key: 250 for key in flows}
+    company = {
+        "fiscal_year": 2027, "year_end": date(2027, 1, 31), "period_end": date(2026, 10, 25),
+        "q4_revenue": 105, "q4_gross_margin": .72, "q4_opex": 10, "q4_capex": 7,
+        "tax": .2, "cash": 32, "securities": 12, "equity": 15, "debt": 10, "shares": 24,
+        "flows": flows, "history": {date(2026, 1, 25): history}, "ltm": history,
+        "data_center": 80, "commitments": 45, "guarantees": 12,
+        "sources": {"Annual 10-K": "https://www.sec.gov/"},
+        "filing_metadata": [{"role": "Annual baseline", "form": "10-K", "filed": "2026-02-24",
+                             "period": "2026-01-25", "accession": "0000000000-26-000001"}],
+    }
+    market = {
+        "price": 150, "close_date": close, "treasury": .04, "treasury_date": "2026-11-24",
+        "beta": 1.6, "beta_observations": 104, "sources": {},
+    }
+    model = value_company(company, market)
+    base = model["results"]["Base"]
+    _, enterprise, equity = reconcile_scenario(base, company["shares"])
+    assert enterprise == pytest.approx(base["ev"])
+    assert equity / company["shares"] == pytest.approx(base["per_share"])
+    with pytest.raises(ValueError, match="do not reconcile"):
+        reconcile_scenario({**base, "per_share": base["per_share"] + 1}, company["shares"])
+    stresses = model["operating_sensitivity"]
+    assert all(row["delta_per_share"] < 0 for row in stresses)
+    assert stresses[-1]["delta_per_share"] == pytest.approx(-10 / company["shares"])
+    pdf = tmp_path / "report.pdf"
+    workbook = tmp_path / "model.xlsx"
+    write_report(pdf, company, market, model)
+    write_workbook(workbook, company, market, model)
+    assert pdf.read_bytes().startswith(b"%PDF")
+    assert workbook.read_bytes().startswith(b"PK")

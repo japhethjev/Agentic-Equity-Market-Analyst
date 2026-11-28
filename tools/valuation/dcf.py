@@ -130,6 +130,19 @@ def value_company(fundamentals, market):
             + m * closing["ebit"] / (1 + base.wacc) ** closing["time"]) / fundamentals["shares"]
         for m in (8, 9, 10, 11)
     }
+    operating_sensitivity = []
+    for label, changed in (
+        ("Revenue growth −3 pp each year", replace(base, growth=tuple(g - .03 for g in base.growth))),
+        ("EBIT margin −3 pp each year", replace(base, margins=tuple(m - .03 for m in base.margins))),
+        ("Cash capex +2 pp of sales", replace(base, capex=base.capex + .02)),
+        ("Working capital +5 pp of incremental sales", replace(base, working_capital=base.working_capital + .05)),
+        ("Credit loss +USD 10 billion", replace(base, credit_loss=base.credit_loss + 10)),
+    ):
+        value = discount(fundamentals, inputs, changed)["per_share"]
+        operating_sensitivity.append({
+            "change": label, "per_share": value, "delta_per_share": value - dcf["per_share"],
+        })
     return dict(inputs=inputs, scenarios=scenarios, results=results, sensitivity=sensitivity,
                 rates=rates, growth_rates=growth_rates, exits=exits, reverse_growth=reverse_growth,
+                operating_sensitivity=operating_sensitivity,
                 reverse_revenue=reverse_revenue)
