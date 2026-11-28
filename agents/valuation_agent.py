@@ -1,5 +1,6 @@
 """Coordinate the four research workflows and synthesize a company valuation."""
 
+import logging
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -43,6 +44,8 @@ class ValuationAgentState(TypedDict, total=False):
     valuation_report: dict
     report_markdown: str
 
+
+LOGGER = logging.getLogger(__name__)
 
 BRANCHES = ("market_data", "financial_research", "macro_environment", "market_competitor")
 
@@ -104,7 +107,7 @@ def read_branch(name, state, run, *, briefing_key=None):
                 raise ValueError("Expected statements or ratio analysis.")
             if statements.get("statement_coverage", {}).get("status") == "unsupported":
                 status = "unavailable"
-            elif not any(statements.get(key) for key in (
+            elif statements.get("statement_issues") or not any(statements.get(key) for key in (
                 "annual_income_statements", "ttm_income_statements", "balance_sheets", "ttm_cash_flows",
             )) or (mode == "supplied" and not result.get("analysis")):
                 status = "partial"
@@ -125,6 +128,7 @@ def read_branch(name, state, run, *, briefing_key=None):
     except IngestionError as error:
         return {name: {"_status": {"status": "failed", "mode": mode, "error_kind": error.kind}}}
     except (ValueError, KeyError, TypeError, OSError) as error:
+        LOGGER.warning("Research branch %s failed", name, exc_info=True)
         return {name: {"_status": {"status": "failed", "mode": mode, "error_kind": type(error).__name__}}}
     return {name: {**result, "_status": {"status": status, "mode": mode}}}
 
@@ -197,6 +201,7 @@ def build_valuation_agent(
                     "valuation_prices": {period: item["price"] for period, item in prices.items()},
                 })
             except (ValueError, KeyError, TypeError, OSError) as error:
+                LOGGER.warning("Financial ratio analysis failed", exc_info=True)
                 return {"financial_research": {
                     **branch, "analysis": ratios, "analysis_error": type(error).__name__,
                     "_status": {**branch["_status"], "status": "partial"},

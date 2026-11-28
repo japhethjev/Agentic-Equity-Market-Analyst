@@ -150,3 +150,30 @@ def test_consolidated_validation_status(monkeypatch):
 
     assert result["status"] == "review_required"
     assert result["checks_failed"] == 1
+
+
+def test_partial_statement_failure_preserves_annual_income_and_balance(monkeypatch):
+    import agents.financial_statements_agent as module
+    from tools.company_valuation import fundamentals
+
+    def fail(*args, **kwargs):
+        raise ValueError("Unusable quarterly fact")
+
+    annual = {"period_end": "2026-06-30", "metrics": {"revenue": {"value": 100}}}
+    balance = {"period_end": "2026-06-30", "metrics": {"total_assets": {"value": 90}}}
+    monkeypatch.setattr(module, "get_company_facts", lambda _: {
+        "cik": 789019, "facts": {"us-gaap": {"Revenues": {}}},
+    })
+    monkeypatch.setattr(module, "build_annual_income_statements", lambda *args, **kwargs: [annual])
+    monkeypatch.setattr(module, "build_quarterly_income_statements", fail)
+    monkeypatch.setattr(module, "construct_balance_sheets", lambda _: {"balance_sheets": [balance]})
+    monkeypatch.setattr(module, "validate_financial_statements", fail)
+    result = module.build_financial_statements_agent().invoke({"ticker": "MSFT", "cik": 789019})
+    assert result["annual_income_statements"] == [annual]
+    assert result["balance_sheets"] == [balance]
+    assert result["quarterly_income_statements"] == []
+    assert result["validation"]["status"] == "unavailable"
+    assert [item["stage"] for item in result["statement_issues"]] == [
+        "quarterly income statements", "statement validation",
+    ]
+    assert fundamentals(result)["annual_income"]["metrics"]["revenue"] == "100"

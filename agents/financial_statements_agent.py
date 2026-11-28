@@ -1,15 +1,13 @@
-from tools.financial_statements.agent_presentation import prepare_financial_statement_tables
-from tools.financial_statements.agent_validation import validate_all_financial_statements
-from decimal import Decimal
-from tools.financial_statements.income_statement_validation import validate_annual_income_statement
-from tools.financial_statements.complete_quarterly_validation import validate_complete_quarterly_income_statement
-
 """LangGraph workflow for SEC financial statement analysis."""
 
+import logging
+from decimal import DecimalException
 from typing import TypedDict
 
 from langgraph.graph import StateGraph, START, END
 
+from tools.financial_statements.agent_presentation import prepare_financial_statement_tables
+from tools.financial_statements.agent_validation import validate_all_financial_statements
 from tools.financial_statements.sec_edgar import get_company_facts
 
 
@@ -32,11 +30,15 @@ from tools.financial_statements.normalization import normalize_quarterly_cash_fl
 from tools.financial_statements.cash_flow_annual import normalize_annual_cash_flow
 from tools.financial_statements.cash_flow_ttm import calculate_cash_flow_ttm
 
+LOGGER = logging.getLogger(__name__)
+
+
 class FinancialStatementsState(TypedDict, total=False):
     ticker: str
     cik: int
     company_facts: dict
     statement_coverage: dict
+    statement_issues: list[dict]
     annual_income_statements: list[dict]
     quarterly_income_statements: list[dict]
     ttm_income_statements: list[dict]
@@ -70,18 +72,35 @@ def retrieve_company_facts(state: FinancialStatementsState) -> dict:
 
 
 
-def construct_income_statements(state: FinancialStatementsState) -> dict:
-    """Construct annual, quarterly and TTM income statements."""
-    facts = state["company_facts"]
+def preserve_statement_results(stage, operation, fallback, issues):
+    """Keep completed statement groups when a related calculation fails."""
+    try:
+        return operation()
+    except (ValueError, KeyError, TypeError, DecimalException) as error:
+        LOGGER.warning("Issuer statement stage %s failed", stage, exc_info=True)
+        issues.append({"stage": stage, "error_kind": type(error).__name__})
+        return fallback
 
-    annual = build_annual_income_statements(facts, years=5)
-    quarterly = build_quarterly_income_statements(facts, quarters=12)
-    ttm = build_ttm_income_statements(quarterly)
+
+def construct_income_statements(state: FinancialStatementsState) -> dict:
+    """Construct annual, quarterly and TTM income statements independently."""
+    facts = state["company_facts"]
+    issues = list(state.get("statement_issues", []))
+    annual = preserve_statement_results(
+        "annual income statements", lambda: build_annual_income_statements(facts, years=5), [], issues,
+    )
+    quarterly = preserve_statement_results(
+        "quarterly income statements", lambda: build_quarterly_income_statements(facts, quarters=12), [], issues,
+    )
+    ttm = preserve_statement_results(
+        "trailing income statements", lambda: build_ttm_income_statements(quarterly), [], issues,
+    )
 
     return {
         "annual_income_statements": annual,
         "quarterly_income_statements": quarterly,
         "ttm_income_statements": ttm,
+        "statement_issues": issues,
     }
 
 
@@ -160,6 +179,15 @@ def present_financial_statements(state: FinancialStatementsState) -> dict:
     }
 
 
+def optional_statement_node(stage, operation, fallback):
+    def run(state):
+        issues = list(state.get("statement_issues", []))
+        result = preserve_statement_results(stage, lambda: operation(state), fallback, issues)
+        return {**result, "statement_issues": issues}
+
+    return run
+
+
 def build_financial_statements_agent():
     """Compile the initial financial statements workflow."""
     graph = StateGraph(FinancialStatementsState)
@@ -167,14 +195,32 @@ def build_financial_statements_agent():
     graph.add_node("retrieve_company_facts", retrieve_company_facts)
     graph.add_node("construct_income_statements", construct_income_statements)
 
-    graph.add_node("construct_balance_sheets", construct_balance_sheets)
+    graph.add_node(
+        "construct_balance_sheets",
+        optional_statement_node("balance sheets", construct_balance_sheets, {"balance_sheets": []}),
+    )
 
-    graph.add_node("construct_quarterly_cash_flows", construct_quarterly_cash_flows)
+    graph.add_node(
+        "construct_quarterly_cash_flows",
+        optional_statement_node("quarterly cash flows", construct_quarterly_cash_flows, {"quarterly_cash_flows": [], "extracted_cash_flows": {}}),
+    )
 
-    graph.add_node("construct_annual_cash_flows", construct_annual_cash_flows)
-    graph.add_node("construct_ttm_cash_flows", construct_ttm_cash_flows)
-    graph.add_node("validate_financial_statements", validate_financial_statements)
-    graph.add_node("present_financial_statements", present_financial_statements)
+    graph.add_node(
+        "construct_annual_cash_flows",
+        optional_statement_node("annual cash flows", construct_annual_cash_flows, {"annual_cash_flows": []}),
+    )
+    graph.add_node(
+        "construct_ttm_cash_flows",
+        optional_statement_node("trailing cash flows", construct_ttm_cash_flows, {"ttm_cash_flows": []}),
+    )
+    graph.add_node(
+        "validate_financial_statements",
+        optional_statement_node("statement validation", validate_financial_statements, {"validation": {"status": "unavailable"}}),
+    )
+    graph.add_node(
+        "present_financial_statements",
+        optional_statement_node("statement presentation", present_financial_statements, {"tables": {}}),
+    )
 
     graph.add_edge(START, "retrieve_company_facts")
     graph.add_edge("retrieve_company_facts", "construct_income_statements")

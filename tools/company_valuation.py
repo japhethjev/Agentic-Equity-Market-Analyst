@@ -129,14 +129,22 @@ def latest_ratios(analysis):
 
 def fundamentals(statements):
     income = latest(statements.get("ttm_income_statements", []))
+    annual_income = latest(statements.get("annual_income_statements", [])) if not income else {}
     balance = latest(statements.get("balance_sheets", []))
     cash_flow = latest(statements.get("ttm_cash_flows", []))
+    trailing_cash = cash_flow.get("metrics", {})
+    annual_cash = (
+        latest(statements.get("annual_cash_flows", []))
+        if trailing_cash.get("operating_cash_flow", {}).get("status") != "available" else {}
+    )
     result = {}
     for name, statement, keys in (
         ("ttm_income", income, ("revenue", "operating_income", "net_income", "diluted_eps")),
+        ("annual_income", annual_income, ("revenue", "operating_income", "net_income", "diluted_eps")),
         ("balance_sheet", balance, ("total_assets", "total_liabilities", "shareholders_equity",
                                    "cash_and_equivalents", "common_shares_outstanding")),
         ("ttm_cash_flow", cash_flow, ("operating_cash_flow", "capital_expenditure")),
+        ("annual_cash_flow", annual_cash, ("operating_cash_flow", "capital_expenditure")),
     ):
         if not statement:
             continue
@@ -207,6 +215,12 @@ def build_report(context, outputs):
         missing.append("The macro and industry scan uses U.S. listing context. Operating geographies were not supplied.")
     if context.get("issuer", {}).get("status") == "unavailable":
         missing.append(f"SEC ticker lookup unavailable ({context['issuer']['error_kind']}).")
+    if (issuer := context.get("issuer", {})).get("profile_status") == "unavailable":
+        missing.append(f"SEC issuer profile unavailable ({issuer.get('profile_error', 'unknown')}).")
+    for issue in statements.get("statement_issues", []):
+        missing.append(f"Financial statement stage failed: {issue['stage']} ({issue['error_kind']}).")
+    if financial.get("analysis_error"):
+        missing.append(f"Financial ratio analysis failed ({financial['analysis_error']}).")
     if statements.get("statement_coverage", {}).get("status") == "unsupported":
         missing.append("SEC facts were collected. The statement model requires U.S. GAAP facts.")
     prices = ratios.get("valuation", {}).get("metrics", {})
@@ -230,6 +244,7 @@ def build_report(context, outputs):
         "financial_validation": {
             "statements": statements.get("validation", {}).get("status"),
             "statement_coverage": statements.get("statement_coverage"),
+            "statement_issues": statements.get("statement_issues", []),
             **{name: analysis.get(key, {}).get("status") for name, key in (
                 ("profitability", "validation"), ("liquidity", "liquidity_validation"),
                 ("solvency", "solvency_validation"), ("valuation", "valuation_validation"),
