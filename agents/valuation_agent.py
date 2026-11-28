@@ -144,7 +144,11 @@ def build_valuation_agent(
 
     def run_market(state):
         return read_branch(
-            "market_data", state, lambda: market.invoke({"ticker": state["company_context"]["ticker"]}),
+            "market_data", state, lambda: market.invoke({
+                "ticker": state["company_context"]["ticker"],
+                "industry": state.get("industry", "").strip(), "include_industry_peers": True,
+                "company_name": state["company_context"]["company_name"],
+            }),
         )
 
     def run_financial(state):
@@ -230,7 +234,13 @@ def build_valuation_agent(
             state.get("dcf_assumptions"),
             starting_inputs=outputs["financial_research"].get("analysis", {}).get("dcf_starting_inputs"),
         )
-        report["relative_valuation"] = relative_valuation(report, state.get("peer_comparables", []))
+        benchmarks = outputs["market_data"].get("industry_benchmarks", {})
+        report["market"]["industry_benchmarks"] = benchmarks
+        peers = state.get("peer_comparables") or benchmarks.get("observations", [])
+        report["relative_valuation"] = relative_valuation(report, peers)
+        report["relative_valuation"]["peer_source"] = (
+            "User-supplied peer observations" if state.get("peer_comparables") else "Yahoo Finance industry sample"
+        )
         update_provisional_dcf(report)
         update_price_target(report)
         return {"valuation_report": report, "report_markdown": render_report(report)}

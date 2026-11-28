@@ -433,3 +433,13 @@ checks matching configured company newsrooms for product announcements. Use
 official RSS or Atom feeds for your sector. A newsroom announcement is a
 company claim. Research access depends on each provider and the host's
 network policy.
+
+The web form accepts an optional Yahoo Finance industry classification and
+comma-separated macro policy topics. Leave the industry at **Detect from
+ticker** to use Yahoo Finance's classification. The Market Data Agent screens
+U.S. equities in that industry by market capitalization and samples up to
+eight distinct peers excluding the issuer. It reports the median, average,
+and count of usable positive multiples. Relative valuation uses the median
+when at least two peers support a multiple. This is a sample benchmark.
+You can override the peer observations in the research form. Missing vendor
+data is reported as a coverage gap.

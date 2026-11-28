@@ -41,7 +41,9 @@ def test_ticker_only_runs_all_four_branches_with_resolved_identity(monkeypatch):
     competitor.invoke.return_value = {"competitor_briefing": {"status": "no_comparable_evidence"}}
     result = build_valuation_agent(market, statements, analysis, macro, competitor).invoke({"ticker": "msft"})
     statements.invoke.assert_called_once_with({"ticker": "MSFT", "cik": 789019})
-    market.invoke.assert_called_once_with({"ticker": "MSFT"})
+    market.invoke.assert_called_once_with({
+        "ticker": "MSFT", "industry": "", "include_industry_peers": True, "company_name": "Microsoft",
+    })
     assert macro.invoke.call_args.args[0]["industry"] == "Software"
     assert competitor.invoke.call_args.args[0]["markets"] == ["US"]
     assert result["valuation_report"]["coverage"]["financial_research"]["status"] == "unavailable"

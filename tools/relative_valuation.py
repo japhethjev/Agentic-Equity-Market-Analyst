@@ -2,7 +2,7 @@
 
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from statistics import median
+from statistics import mean, median
 
 from tools.financial_analysis.statement_ratios import finite_decimal
 from tools.macro_sources import is_https_url
@@ -71,9 +71,11 @@ def relative_valuation(report, peers, as_of=None):
                 "reason": "positive_target_metric_required" if metric is None else "two_distinct_peers_required",
             })
             continue
-        peer_median = median(Decimal(item["value"]) for item in observations)
+        peer_values = [Decimal(item["value"]) for item in observations]
+        peer_median = median(peer_values)
         results.append({
-            "multiple": name, "peer_median": str(peer_median), "target_metric": str(metric),
+            "multiple": name, "peer_median": str(peer_median), "peer_mean": str(mean(peer_values)),
+            "target_metric": str(metric),
             "target_metric_label": basis, "target_period_end": period,
             "target_value_usd": str(metric * peer_median), "peers": observations,
         })

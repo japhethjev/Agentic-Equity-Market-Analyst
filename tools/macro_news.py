@@ -25,7 +25,7 @@ NEWS_TOPICS = {
     "fiscal_policy": r"tax(?:es|ation| credits?)?|tariffs?|government spending|fiscal policy|subsid(?:y|ies)|budget",
     "monetary_policy": r"monetary policy|interest rates?|policy rates?|rate (?:cut|hike)s?|inflation|central bank",
     "sovereign_risk": r"sovereign (?:debt|risk|default|rating|bonds?)|debt restructuring|capital controls|credit downgrade",
-    "political_news": r"elections?|sanctions?|legislation|trade restrictions?|regulation|regulatory|embargo|geopolitical",
+    "political_news": r"elections?|sanctions?|legislation|trade restrictions?|regulation|regulatory|antitrust|export controls?|embargo|geopolitical",
 }
 
 

@@ -275,9 +275,30 @@ def render_pdf(draft, destination):
     elif target:
         paragraph("A USD comparison price is needed to calculate upside or downside.", "small")
 
+    benchmarks = report["market"].get("industry_benchmarks", {})
+    if benchmarks:
+        paragraph("Industry peer benchmarks", "subheading")
+        if benchmarks.get("statistics"):
+            paragraph(
+                f"{benchmarks['industry']} · {benchmarks['source']} · observed {benchmarks['as_of']}. "
+                f"Up to {benchmarks['sample_limit']} of the largest U.S. peers. "
+                "The table uses the positive multiples available for each ratio.", "small",
+            )
+            table(("Market multiple", "Median", "Average", "Peers"), [
+                (label(metric), number(item["median"], "x"), number(item["mean"], "x"), item["peer_count"])
+                for metric, item in benchmarks["statistics"].items()
+            ], (2, 1, 1, .6), numeric=(1, 2, 3))
+        else:
+            paragraph(
+                f"Yahoo industry sample unavailable: {label(benchmarks.get('error_kind') or benchmarks['status'])}.",
+                "small",
+            )
+
     relative = report.get("relative_valuation", {})
     if relative.get("methods"):
         paragraph("Relative valuation · comparable companies", "subheading")
+        if relative.get("peer_source"):
+            paragraph(relative["peer_source"] + ". The valuation uses peer medians.", "small")
         table(("Multiple", "Peer median", "Target metric", "USD per share", "Peers"), [
             (label(item["multiple"]), number(item["peer_median"], "x"), item["target_metric_label"],
              number(item["target_value_usd"], prefix="$"), len(item["peers"]))

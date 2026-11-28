@@ -233,6 +233,15 @@ def test_peer_medians_and_dcf_blend_use_latest_usd_market_close():
     assert set(relative_only["price_target"]["methods"]) == {"relative"}
     assert Decimal(relative_only["price_target"]["upside_downside_pct"]) == 25
 
+    snapshot["market_data"]["industry_benchmarks"] = {
+        "status": "available", "industry": "Software—Infrastructure", "source": "Yahoo Finance",
+        "as_of": peer_date, "observations": peers, "statistics": {},
+    }
+    automatic = valuation_agent.invoke({**CONTEXT, "research_outputs": snapshot})["valuation_report"]
+    assert automatic["relative_valuation"]["peer_source"] == "Yahoo Finance industry sample"
+    assert Decimal(automatic["relative_valuation"]["target_usd"]) == 100
+
+
 
 def test_evidence_gate_blocks_currency_mismatch_even_after_dcf_approval():
     result = valuation_agent.invoke({

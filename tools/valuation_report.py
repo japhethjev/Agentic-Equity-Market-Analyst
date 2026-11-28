@@ -34,6 +34,20 @@ def render_report(report):
     elif target:
         lines.append("A USD comparison price is needed to calculate upside or downside.")
 
+    benchmarks = report["market"].get("industry_benchmarks", {})
+    if benchmarks:
+        lines += ["", "### Industry peer benchmarks", ""]
+        if benchmarks.get("statistics"):
+            lines.append(f"{safe_text(benchmarks['industry'])} · Yahoo Finance sample observed {safe_text(benchmarks['as_of'])}.")
+            lines += ["", "| Multiple | Median | Average | Peers |", "|---|---:|---:|---:|"]
+            for metric, stats in benchmarks["statistics"].items():
+                lines.append(
+                    f"| {safe_text(metric.replace('_', ' '))} | {Decimal(stats['median']):.2f}x | "
+                    f"{Decimal(stats['mean']):.2f}x | {stats['peer_count']} |"
+                )
+        else:
+            reason = benchmarks.get("error_kind") or benchmarks["status"]
+            lines.append(f"Yahoo industry sample unavailable ({safe_text(reason)}).")
     relative = report.get("relative_valuation", {})
     if relative.get("methods"):
         lines += ["", "### Relative valuation", "",

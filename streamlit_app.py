@@ -11,6 +11,7 @@ import streamlit as st
 
 from agents.final_report_agent import export_final_report, final_report_agent
 from agents.valuation_agent import review_valuation, valuation_agent
+from tools.industry_market_data import industry_labels
 from tools.macro_sources import is_https_url
 from tools.relative_valuation import positive
 
@@ -52,7 +53,7 @@ def peer_observations(rows):
 def peer_editor():
     st.caption(
         "Optional. Add one sourced multiple per peer per row. "
-        "Use two distinct companies per multiple. Leave the table blank to run research without peer valuation."
+        "Use two distinct companies per multiple. Leave the table blank to use the Yahoo Finance industry sample."
     )
     empty = pd.DataFrame({
         "company": pd.Series(dtype="str"), "multiple": pd.Series(dtype="str"),
@@ -76,9 +77,15 @@ def company_page():
     with st.form("company_research"):
         ticker = st.text_input("U.S. ticker", placeholder="Enter a ticker, e.g. MSFT")
         markets = st.text_input("Operating markets", "US", help="Comma-separated country codes.")
-        with st.expander("Research inputs"):
-            industry = st.text_input("Industry override")
-            topics = st.text_input("Products or policy topics", help="Optional comma-separated keywords for the macro scan.")
+        industry = st.selectbox(
+            "Industry", ["", *industry_labels()], format_func=lambda value: value or "Detect from ticker",
+            help="Choose a Yahoo Finance industry for the peer sample and research brief.",
+        )
+        topics = st.text_input(
+            "Suggested macro policy topics", placeholder="e.g. tariffs, interest rates, data-center regulation",
+            help="Optional comma-separated topics for the Macro Environment Agent.",
+        )
+        with st.expander("Override peer comparables"):
             peer_rows = peer_editor()
         submitted = st.form_submit_button("Run research", type="primary")
 

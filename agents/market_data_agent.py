@@ -5,6 +5,7 @@ from typing import TypedDict
 import pandas as pd
 from langgraph.graph import StateGraph, START, END
 
+from tools.industry_market_data import collect_industry_benchmarks
 from tools.market_data import get_stock_prices
 from tools.us_issuers import listing_symbol
 from tools.return_calculator import (
@@ -16,6 +17,10 @@ from tools.chart_generator import generate_market_charts
 
 class MarketDataState(TypedDict, total=False):
     ticker: str
+    industry: str
+    company_name: str
+    include_industry_peers: bool
+    industry_benchmarks: dict
     prices: pd.DataFrame
     returns: pd.DataFrame
     statistics: dict
@@ -70,6 +75,14 @@ def create_charts(state: MarketDataState) -> dict:
     return {"charts": charts}
 
 
+def research_industry(state: MarketDataState) -> dict:
+    if not state.get("include_industry_peers"):
+        return {}
+    return {"industry_benchmarks": collect_industry_benchmarks(
+        state["ticker"], state.get("industry", ""), state.get("company_name", ""),
+    )}
+
+
 def build_market_data_agent():
     graph = StateGraph(MarketDataState)
 
@@ -80,7 +93,9 @@ def build_market_data_agent():
     graph.add_edge(START, "retrieve_prices")
     graph.add_edge("retrieve_prices", "analyse_returns")
     graph.add_edge("analyse_returns", "create_charts")
-    graph.add_edge("create_charts", END)
+    graph.add_node("research_industry", research_industry)
+    graph.add_edge("create_charts", "research_industry")
+    graph.add_edge("research_industry", END)
 
     return graph.compile()
 

@@ -28,8 +28,14 @@ def test_streamlit_runs_research_with_empty_peer_editor():
     app = AppTest.from_file(Path(__file__).resolve().parents[1] / "streamlit_app.py").run()
     assert not app.exception
     app.text_input[0].set_value("MSFT")
+    app.selectbox[0].set_value("Software—Infrastructure")
+    next(item for item in app.text_input if item.label == "Suggested macro policy topics").set_value(
+        "interest rates, export controls"
+    )
     with patch.object(valuation_agent, "invoke", return_value=valuation_snapshot()) as invoke:
         next(button for button in app.button if button.label == "Run research").click().run()
     assert not app.exception
     assert invoke.call_args.args[0]["ticker"] == "MSFT"
     assert invoke.call_args.args[0]["peer_comparables"] == []
+    assert invoke.call_args.args[0]["industry"] == "Software—Infrastructure"
+    assert invoke.call_args.args[0]["keywords"] == ["interest rates", "export controls"]
