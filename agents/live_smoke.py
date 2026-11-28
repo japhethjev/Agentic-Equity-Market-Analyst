@@ -17,8 +17,12 @@ def check_market(ticker):
     ):
         raise ValueError("Expected non-empty price history and three chart files.")
     quote = result.get("market_quote", {})
-    if not quote.get("date") or not quote.get("currency") or not result.get("closing_prices"):
-        raise ValueError("Expected a dated Yahoo Finance quote with a currency and daily closes.")
+    if not result.get("closing_prices"):
+        raise ValueError("Yahoo Finance history returned without unadjusted daily closes.")
+    if not quote.get("currency"):
+        raise ValueError("Yahoo Finance returned daily closes without currency metadata.")
+    if not quote.get("date") or quote.get("price") is None:
+        raise ValueError("Yahoo Finance returned history without a dated reference close.")
     return (
         f'{result["ticker"]} · {quote["currency"]} {quote["price"]:,.2f} ({quote["date"]}), '
         f'{len(result["closing_prices"])} daily closes, three charts'

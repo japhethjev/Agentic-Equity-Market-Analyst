@@ -84,6 +84,8 @@ def test_cache_expires_and_ignores_corruption(monkeypatch, tmp_path):
 
 
 def test_market_keeps_unadjusted_quote_and_adjusted_prices_on_cache_hit(monkeypatch, tmp_path):
+    from types import MappingProxyType
+
     monkeypatch.setenv("INGESTION_CACHE_DIR", str(tmp_path))
     prices = pd.DataFrame(
         {"Open": [100.0], "High": [105.0], "Low": [99.0], "Close": [103.0],
@@ -92,7 +94,7 @@ def test_market_keeps_unadjusted_quote_and_adjusted_prices_on_cache_hit(monkeypa
     )
     ticker = Mock()
     ticker.history.return_value = prices
-    ticker.get_history_metadata.return_value = {"currency": "USD"}
+    ticker.get_history_metadata.return_value = MappingProxyType({"currency": "USD"})
     with patch("tools.market_data.yf.Ticker", return_value=ticker):
         for _ in range(2):
             result = get_stock_prices("AAPL", "2026-01-05", "2026-01-06")

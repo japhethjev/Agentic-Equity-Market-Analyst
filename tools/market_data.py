@@ -1,5 +1,6 @@
 """Historical equity market-data retrieval and validation."""
 
+from collections.abc import Mapping
 from io import StringIO
 from threading import Lock
 
@@ -70,7 +71,7 @@ def get_stock_prices(
     if start_date >= end_date:
         raise ValueError("Start date must be before end date.")
 
-    key = f"daily-quote-v3:{ticker}:{start}:{end}:{auto_adjust}"
+    key = f"daily-quote-v4:{ticker}:{start}:{end}:{auto_adjust}"
     cached = read_cache("yahoo", key, max_age=15 * 60)
     if isinstance(cached, dict) and isinstance(cached.get("prices"), str):
         try:
@@ -136,8 +137,11 @@ def _fetch_prices(ticker, start, end, auto_adjust):
         split_days = data.index[data["Stock Splits"].fillna(0).ne(0)]
         if len(split_days):
             prices.attrs["last_split_date"] = split_days.max().date().isoformat()
-    currency = metadata.get("currency") if isinstance(metadata, dict) else None
-    if isinstance(currency, str) and currency:
+    # yfinance can return a lazy Mapping. Access only the currency key so
+    # we do not fetch its optional intraday metadata.
+    raw_currency = metadata.get("currency") if isinstance(metadata, Mapping) else None
+    currency = raw_currency.strip() if isinstance(raw_currency, str) else ""
+    if currency:
         prices.attrs["market_quote"] = {
             "price": float(raw["Close"].iloc[-1]),
             "date": raw.index[-1].date().isoformat(),
