@@ -395,3 +395,9 @@ available price history and dotted scenario paths when compatible inputs are
 available. On Streamlit Community Cloud, choose `streamlit_app.py` and Python
 3.12, then set `SEC_USER_AGENT` as a top-level secret. Live results depend on
 the host's outbound access and data coverage for the issuer.
+
+The optional peer comparables table accepts one sourced observation per row.
+Choose P/E, P/S, or P/B and enter the company, multiple value, observation
+date, and source URL. Use trailing multiples for P/E and P/S and latest
+reported book value for P/B. Blank or incomplete peer rows leave the other
+research branches available.

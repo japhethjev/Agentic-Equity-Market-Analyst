@@ -2,15 +2,73 @@
 
 import json
 import logging
+from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import pandas as pd
 import streamlit as st
 
 from agents.final_report_agent import export_final_report, final_report_agent
 from agents.valuation_agent import review_valuation, valuation_agent
+from tools.macro_sources import is_https_url
+from tools.relative_valuation import positive
 
 LOGGER = logging.getLogger(__name__)
+
+
+PEER_MULTIPLES = {
+    "P/E": "price_to_earnings",
+    "P/S": "price_to_sales",
+    "P/B": "price_to_book",
+}
+
+
+def peer_observations(rows):
+    """Convert complete editor rows into observations accepted by the valuation agent."""
+    observations, skipped = [], []
+    for position, row in enumerate(rows, 1):
+        cells = {key: value for key, value in row.items() if pd.notna(value) and str(value).strip()}
+        if not cells:
+            continue
+        name = str(cells.get("company", "")).strip()
+        url = str(cells.get("url", "")).strip()
+        multiple = PEER_MULTIPLES.get(cells.get("multiple"))
+        value = positive(cells.get("value"))
+        try:
+            as_of = date.fromisoformat(str(cells.get("as_of", ""))[:10]).isoformat()
+        except ValueError:
+            as_of = None
+        if not (name and multiple and value and as_of and is_https_url(url)):
+            skipped.append(position)
+            continue
+        observations.append({
+            "company": name, "multiple": multiple, "value": str(value),
+            "as_of": as_of, "url": url, "basis": "latest_book" if multiple == "price_to_book" else "ttm",
+        })
+    return observations, skipped
+
+
+def peer_editor():
+    st.caption(
+        "Optional. Add one sourced multiple per peer per row. "
+        "Use two distinct companies per multiple. Leave the table blank to run research without peer valuation."
+    )
+    empty = pd.DataFrame({
+        "company": pd.Series(dtype="str"), "multiple": pd.Series(dtype="str"),
+        "value": pd.Series(dtype="float"), "as_of": pd.Series(dtype="datetime64[ns]"),
+        "url": pd.Series(dtype="str"),
+    })
+    return st.data_editor(
+        empty, key="peer_comparable_rows", num_rows="dynamic", hide_index=True,
+        column_config={
+            "company": st.column_config.TextColumn("Peer company"),
+            "multiple": st.column_config.SelectboxColumn("Multiple", options=list(PEER_MULTIPLES)),
+            "value": st.column_config.NumberColumn("Value (×)", min_value=0.0, format="%.2f"),
+            "as_of": st.column_config.DateColumn("Observation date", format="YYYY-MM-DD"),
+            "url": st.column_config.LinkColumn("Source URL"),
+        },
+    )
 
 
 def company_page():
@@ -20,18 +78,20 @@ def company_page():
         markets = st.text_input("Operating markets", "US", help="Comma-separated country codes.")
         with st.expander("Research inputs"):
             industry = st.text_input("Industry override")
-            comparable_input = st.text_area(
-                "Peer comparables (JSON)", help="Optional sourced peer observations, as described in the README.",
-            )
+            peer_rows = peer_editor()
         submitted = st.form_submit_button("Run research", type="primary")
 
     if submitted:
         st.session_state.pop("company_research_result", None)
         st.session_state.pop("company_pdf", None)
         try:
-            comparables = json.loads(comparable_input) if comparable_input.strip() else []
-            if not isinstance(comparables, list) or any(not isinstance(item, dict) for item in comparables):
-                raise ValueError("Peer comparables must be a JSON array of records.")
+            comparables, skipped = peer_observations(peer_rows.to_dict("records"))
+            if skipped:
+                skipped_rows = ", ".join(str(row) for row in skipped)
+                st.warning(
+                    f"Skipped peer rows {skipped_rows}. Enter a company, multiple, positive value, "
+                    "observation date and HTTPS source for each row. Research will continue."
+                )
             with st.spinner("Running the four research workflows…"):
                 result = valuation_agent.invoke({
                     "ticker": ticker, "industry": industry,
